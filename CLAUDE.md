@@ -1,0 +1,70 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## O que é este projeto
+
+Gerador de notas fiscais fictícias em PDF (DANFE, NFS-e Simples Nacional, recibo, boleto) para uso como massa de dados de teste. Não é uma aplicação real de emissão fiscal — os documentos têm rodapé "Documento fictício... sem valor fiscal" e não têm validade jurídica.
+
+Todo o gerador está em um único arquivo: `gerar_notas_fiscais.py`. Não há testes, lint ou build configurados.
+
+## Comandos
+
+```
+python gerar_notas_fiscais.py
+```
+Gera (ou regenera do zero) os PDFs em `notas-fiscais/`. A pasta é limpa (`os.listdir` + `os.remove`) a cada execução antes de recriar os arquivos.
+
+```
+python gerar_notas_fiscais.py --gabarito
+```
+Além de gerar os PDFs, grava `registros.json` com todos os registros (fornecedor, NF, datas, valor, tipo) — útil para conferir o total esperado sem reabrir os PDFs.
+
+No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` via pip se faltar, roda o script e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
+
+Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.code128`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
+
+## Arquitetura
+
+### Ancoragem de data (o ponto que mais causa confusão)
+
+As datas de emissão/vencimento nos dados de configuração (`danfe_cfg`, `simples_cfg`, `recibo_cfg`, `boleto_cfg`) são strings fixas como `"03/06/2026"`, ancoradas em `ANCORA = date(2026, 6, 27)` (uma segunda-feira). Em toda execução:
+
+1. `SEGUNDA_DESTA_SEMANA` = segunda-feira da semana atual (`date.today()`).
+2. `SHIFT` = diferença em dias entre essa segunda e `ANCORA`.
+3. A função `d(s)` converte qualquer data string do config somando `SHIFT` dias.
+
+Resultado: os PDFs gerados hoje têm sempre a mesma posição relativa (dias antes/depois da segunda-feira corrente) que tinham quando o roteiro foi desenhado, não importa em que ano o script rode. Para fixar uma data específica em vez de "hoje", edite `DATA_GRAVACAO` (logo abaixo de `ANCORA`).
+
+Isso significa que **não dá para editar uma data individual em `danfe_cfg` sem entender o deslocamento** — a data final só existe depois de passar por `d()`/`f()`/`ext()`/`comp()`.
+
+### Fluxo de geração
+
+1. Blocos de configuração (`danfe_cfg`, `simples_cfg`, `recibo_cfg`, `boleto_cfg`) são listas de tuplas com `(nome_arquivo, chave_do_fornecedor, numero_da_nota, ...)`.
+2. `F` (dict) mapeia a chave do fornecedor (`"alpha"`, `"beta"`, etc.) para nome/CNPJ/IE/endereço.
+3. `gerar_tudo()` itera cada bloco de config, gera itens aleatórios determinísticos via `itens(n, seed)` (usa `random.Random(seed)` — o `seed` é o nome do arquivo, então a mesma nota sempre tem os mesmos itens/valores), desenha o PDF com a função de layout correspondente (`danfe`, `simples`, `recibo`, `boleto`) e registra o resultado em `registros` via `add(...)`.
+4. `resumo()` lê `registros` e imprime quantas contas vencem nos próximos 7 dias e quantas já venceram, com base em `DATA_GRAVACAO`.
+
+### Casos especiais propositalmente embutidos nos dados
+
+O config inclui casos que testam quem for processar os PDFs depois (ex.: outro agente somando os totais):
+
+- `fenix-2251-CANCELADA.pdf`: nota com carimbo "CANCELADA" (watermark diagonal, ver `cancelada=True` em `danfe()`) — não deve entrar no total a pagar.
+- `NFe_7755_devolucao.pdf`: nota de devolução, valor deve ser somado como negativo (`add(..., -t, "DEVOLUCAO", ...)`).
+- `NFe_12045 (1).pdf`: duplicata proposital de `NFe_12045.pdf` (mesmo NF, arquivo diferente) — deve ser contado uma vez só.
+- `boleto_*.pdf`: cobrança referente a uma NF já contabilizada como "NF-e produto" — não deve ser somado de novo.
+- `NFe_34122_itaoca.pdf`: nota com 2 páginas (`pagina2=True`), itens continuam na página seguinte.
+
+Ao alterar `danfe_cfg`/`simples_cfg`/etc., preserve esses marcadores em `tipo`/`obs` se a intenção é manter os PDFs úteis como massa de teste "com pegadinha".
+
+### Dashboard (`dashboard.html`)
+
+`gerar_dashboard()` roda no fim de `__main__`, depois de `gerar_tudo()`, e lê a lista global `registros` (já populada em memória) para montar um painel de conciliação: total líquido a pagar, vencidas vs. próximos 7 dias vs. futuras, ranking por fornecedor e uma seção de "auditoria automática" que lista cada `CANCELADA`/`DUPLICADO`/`BOLETO`/`DEVOLUCAO` com o `obs` explicando por que aquele valor não entra na soma direta.
+
+Ponto importante: **o HTML gerado é autocontido** — não referencia nem faz link para os arquivos em `notas-fiscais/`, todos os valores são gravados como texto estático no momento da geração. Por isso `dashboard.html` continua abrindo e mostrando os números corretos mesmo depois que a pasta `notas-fiscais/` for apagada. Só é sobrescrito na próxima vez que o script rodar (sem versionamento entre execuções — cada rodada substitui o `dashboard.html` anterior).
+
+Regras de cor seguem a skill `dataviz` do Claude Code (paleta validada com `validate_palette.js`): vermelho `#d03b3b`/`#e66767` = atrasado (status "critical"), amarelo `#fab219` = vence em 7 dias ("warning"), verde `#0ca30c` = a vencer ("good"); azul `#2a78d6`/vermelho `#d03b3b` = par divergente para valor positivo/negativo no gráfico por fornecedor. Suporta dark mode automático via `prefers-color-scheme` (sem toggle manual). Identidade nunca depende só da cor — badges de status sempre têm texto ao lado do indicador.
+
+### Camada visual
+
+Paleta e componentes reutilizáveis ficam no topo do arquivo: `NAVY`, `ACCENT`, `GRAY_TXT`, `GRAY_LINE`, `ROW_ALT`, `RED_STAMP` (cores), `logotipo()` (selo com iniciais do fornecedor), `faixa_topo()` (barra superior), `rodape_disclaimer()` (rodapé fixo em todo PDF). As quatro funções de layout (`danfe`, `simples`, `recibo`, `boleto`) desenham diretamente em coordenadas absolutas via `reportlab.pdfgen.canvas` (não usa Platypus/flowables) — molduras e faixas de cabeçalho de tabela precisam ser desenhadas **antes** do conteúdo que fica dentro delas, senão o retângulo preenchido é pintado por cima do texto (bug já visto neste arquivo: mover uma `c.rect(...)` de moldura para depois do cabeçalho corta o texto do cabeçalho).

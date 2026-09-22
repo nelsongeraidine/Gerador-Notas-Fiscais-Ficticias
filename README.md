@@ -1,0 +1,54 @@
+# Gerador de Notas Fiscais Fictícias
+
+Gera uma massa de dados fictícia de contas a pagar: 33 documentos em PDF (DANFE, NFS-e do Simples Nacional, recibo e boleto, com código de barras real) mais um dashboard HTML de conciliação. Feito para testar fluxos de automação/IA sobre "ler PDFs de nota fiscal e somar o que precisa ser pago" sem usar dados reais.
+
+**Não é uma aplicação de emissão fiscal.** Todo documento gerado tem o aviso "Documento fictício... sem valor fiscal" e não tem validade jurídica.
+
+## Por que isso existe
+
+Ferramentas de automação (agentes de IA, RPA, etc.) costumam prometer "leio suas notas e te digo o que vencer essa semana". Testar essa promessa exige dados com armadilhas reais: uma nota cancelada, uma devolução, uma nota duplicada em dois arquivos, um boleto que cobra uma NF já contada. Este gerador cria exatamente isso, com data sempre ancorada na semana atual — o mesmo roteiro funciona hoje ou daqui a três anos.
+
+## Como usar
+
+**Windows, sem terminal:** duplo clique em `Gerar Notas Fiscais.bat`. Ele confere se o Python está instalado, instala a dependência `reportlab` na primeira vez, gera tudo e abre o dashboard e a pasta de PDFs automaticamente.
+
+**Linha de comando:**
+
+```bash
+pip install reportlab
+python gerar_notas_fiscais.py
+```
+
+Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de novo limpa e recria os PDFs do zero.
+
+## O que sai
+
+- **`notas-fiscais/*.pdf`** — os 33 documentos: 14 DANFEs de produto, 1 com 2 páginas, 1 cancelada, 1 devolução, 1 duplicata proposital; 6 NFS-e de serviço; 4 recibos; 5 boletos com código de barras Code128 real.
+- **`dashboard.html`** — painel autocontido (não depende dos PDFs para funcionar, pode ser aberto mesmo depois de apagar `notas-fiscais/`) com total líquido a pagar, contas atrasadas vs. vencendo em 7 dias vs. futuras, ranking por fornecedor e uma seção de auditoria automática explicando cada exceção (por que a cancelada não entra na soma, por que a devolução é crédito, etc.).
+
+## As pegadinhas propositais
+
+Quem for somar os valores "manualmente" (ou automatizar essa soma) precisa lidar com:
+
+| Caso | Arquivo | Regra |
+|---|---|---|
+| Nota cancelada | `fenix-2251-CANCELADA.pdf` | Fica fora do total |
+| Devolução | `NFe_7755_devolucao.pdf` | Entra como crédito (valor negativo) |
+| Duplicata | `NFe_12045.pdf` / `NFe_12045 (1).pdf` | Mesma NF em dois arquivos — conta uma vez só |
+| Boleto | `boleto_*.pdf` | Cobrança de uma NF já contabilizada — não soma de novo |
+| Nota com 2 páginas | `NFe_34122_itaoca.pdf` | Itens continuam na página seguinte |
+
+O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Auditoria automática", como conferência.
+
+## Requisitos
+
+- Python 3.9+
+- [`reportlab`](https://pypi.org/project/reportlab/) (única dependência)
+
+## Detalhes de arquitetura
+
+Para quem for mexer no código-fonte, o `CLAUDE.md` documenta a lógica de ancoragem de data, o fluxo de geração e as decisões de layout com mais profundidade.
+
+---
+
+Dados fictícios gerados para fins de treinamento/teste — sem valor fiscal.
