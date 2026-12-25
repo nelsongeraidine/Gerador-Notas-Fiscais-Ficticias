@@ -73,6 +73,10 @@ CNPJ, chave de acesso e linha digitável têm dígitos verificadores corretos e 
 
 `escanear_pdfs()` roda depois de `gerar_tudo()` e troca alguns PDFs por imagem (padrão: só `scan_*.pdf`). Os testes de conteúdo leem a massa antes dessa etapa, porque dependem do texto. Ao mexer nos defeitos em `_envelhecer()`, conferir com um OCR de verdade: o documento precisa continuar legível.
 
+### Acentuação
+
+Todo texto exibido (PDF, XML, dashboard, descrições do gabarito) é acentuado, em NFC. Não têm acento, de propósito: os códigos de `tipo` (`DEVOLUCAO`, `NFS-e servico`), nomes de arquivo, chaves do JSON e mensagens do terminal. Para exibir um `tipo`, usar `TIPO_LABEL`. As fontes padrão do PDF só cobrem Latin-1 e o travessão; o schema da NF-e só aceita Latin-1 (travessão não).
+
 ### Casos especiais propositalmente embutidos nos dados
 
 O config inclui casos que testam quem for processar os PDFs depois (ex.: outro agente somando os totais):

@@ -62,6 +62,7 @@ Quem for somar os valores "manualmente" (ou automatizar essa soma) precisa lidar
 | Boleto | `boleto_*.pdf` | Cobrança de uma NF já contabilizada — não soma de novo |
 | Nota com 2 páginas | `NFe_34122_itaoca.pdf` | Itens continuam na página seguinte |
 | Documento escaneado | `scan_0043.pdf` e `scan_0044.pdf` | Imagem sem texto: só dá para ler com OCR |
+| Acentuação | todos | Razão social, endereço e itens têm acento, em PDF e XML (UTF-8): pega fluxo que remove ou quebra caracteres |
 | Razão social variante | `nf 12134.pdf` | Mesmo CNPJ da Alpha com nome abreviado: é um fornecedor só |
 
 O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Auditoria automática", como conferência.

@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta
 
 import pdfplumber
@@ -139,13 +140,54 @@ def test_cabecalho_alinhado_com_a_coluna(massa):
         if not r["itens"] or r["tipo"] == "CANCELADA":
             continue
         for n, palavras in enumerate(paginas, 1):
-            topo = next(w["top"] for w in palavras if w["text"] == "DESCRICAO")
+            topo = next(w["top"] for w in palavras if w["text"] == "DESCRIÇÃO")
             cab = {w["text"]: w["x1"] for w in palavras if abs(w["top"] - topo) < 2}
             item = next(i for i in r["itens"] if i["pagina"] == n)
             y = next(w["top"] for w in palavras if w["text"] == item["cod"])
             linha = [w for w in palavras if abs(w["top"] - y) < 2][-3:]
             for titulo, w in zip(("QTD", "UNIT", "TOTAL"), linha):
                 assert abs(cab[titulo] - w["x1"]) < 1.5, (r["arquivo"], n, titulo)
+
+
+# ---------------------------------------------------------------- acentuacao
+SEM_ACENTO = re.compile(r"\b(referente a nota|\w*(cao|coes|sao|encia|ario|arios|avel|ivel)|servicos?|nao|ja|so|marco|comercio|industria|logistica"
+                        r"|eletronicos|eletricos|eletropecas|contabe?is?|codigo|serie|saida|pagina|numero|apos|mes|ficticio"
+                        r"|credito|liquido|proximos|itajai|anapolis|iraja|fenix|plastico|tecnico|midia)\b", re.I)
+MOJIBAKE = re.compile("[\ufffd\u0300-\u036f]|\u00c3[\u0080-\u00bf]|\u00c2[\u0080-\u00bf]")
+
+
+def conferir_acentos(texto, onde):
+    assert not SEM_ACENTO.findall(texto), onde
+    assert not MOJIBAKE.search(texto) and texto == unicodedata.normalize("NFC", texto), onde
+
+
+def test_textos_acentuados_nos_pdfs_e_no_gabarito(massa):
+    for arq, (r, paginas, _) in massa.items():
+        texto = "\n".join(paginas)
+        assert re.search("[À-ÿ]", texto), arq
+        # os nomes de arquivo citados em obs nao tem acento, de proposito
+        gabarito = " ".join([r["fornecedor"], r["motivo"], re.sub(r"\S+\.pdf", "", r["obs"]), r["info_complementar"],
+                             *r["descricao"], *(i["desc"] for i in r["itens"])])
+        conferir_acentos(texto + " " + gabarito, arq)
+        impresso = " ".join(texto.split())
+        for d in r["descricao"]:
+            assert d in impresso, (arq, d)
+        if r["tipo"] != "CANCELADA":   # marca d'agua atrapalha a leitura das linhas
+            assert all(i["desc"] in texto for i in r["itens"]), arq
+
+
+def test_xml_acentuado_em_utf8(massa):
+    for nome in os.listdir(PASTA["xml"]):
+        with open(os.path.join(PASTA["xml"], nome), "rb") as fp:
+            dados = fp.read()
+        assert dados.lower().startswith(b"<?xml version='1.0' encoding='utf-8'?>")
+        conferir_acentos(" ".join(etree.fromstring(dados).itertext()), nome)
+        assert re.search("[À-ÿ]", dados.decode("utf-8")), nome
+
+
+def test_codigos_do_gabarito_continuam_sem_acento(massa):
+    for r, _, _ in massa.values():
+        assert (r["tipo"] + r["arquivo"] + "".join(r)).isascii()
 
 
 # ---------------------------------------------------------------- pegadinhas
@@ -158,7 +200,7 @@ def test_devolucao_coerente_com_a_nota_de_origem(massa):
         assert dev["cnpj"] == orig["cnpj"] and dia(dev["emissao"]) >= dia(orig["emissao"])
         for i in dev["itens"]:
             assert i["qtd"] <= por_cod[i["cod"]]["qtd"] and i["unit"] == por_cod[i["cod"]]["unit"]
-        assert "0 - ENTRADA" in paginas[0] and "1 - SAIDA" not in paginas[0]
+        assert "0 - ENTRADA" in paginas[0] and "1 - SAÍDA" not in paginas[0]
         assert dev["valor_no_total"] == -dev["valor_documento"] < 0
 
 
@@ -212,7 +254,7 @@ def test_chave_de_acesso_coerente_com_a_nota(massa):
     notas = [v for v in massa.values() if v[0]["itens"]]
     for r, paginas, _ in notas:
         k = re.search(r"(?:\d{4} ){10}\d{4}", paginas[0]).group().replace(" ", "")
-        serie = re.search(r"SERIE (\d+)", paginas[0]).group(1)
+        serie = re.search(r"SÉRIE (\d+)", paginas[0]).group(1)
         assert k == r["chave_acesso"] and g.dv_chave(k[:43]) == k[43], r["arquivo"]
         assert k[:2] == uf[re.search(r"/([A-Z]{2})\b", paginas[0]).group(1)], r["arquivo"]
         assert k[2:6] == dia(r["emissao"]).strftime("%y%m"), r["arquivo"]
@@ -302,7 +344,7 @@ def test_xml_bate_com_o_pdf(massa):
         assert v("emit/xNome") in texto and v("dest/xNome") in texto
         assert v("emit/enderEmit/UF") in re.findall(r"/([A-Z]{2})\b", paginas[0])[:1]
         assert g.so_digitos(g.DEST[1]) == v("dest/CNPJ")
-        assert date.fromisoformat(v("ide/dhEmi")[:10]).strftime("DATA DE EMISSAO: %d/%m/%Y") in texto
+        assert date.fromisoformat(v("ide/dhEmi")[:10]).strftime("DATA DE EMISSÃO: %d/%m/%Y") in texto
         impressos = [(c, int(q), num(u), num(t)) for c, q, u, t in LINHA_ITEM.findall(texto)]
         itens = [(p.findtext("n:cProd", namespaces=NFE), *(float(p.findtext("n:" + c, namespaces=NFE))
                   for c in ("qCom", "vUnCom", "vProd"))) for p in x.iterfind(".//n:prod", NFE)]
@@ -403,6 +445,7 @@ def test_dashboard(massa, tmp_path):
         html = fp.read()
     assert f"R$ {g.brl(g.calcular_resumo()['total_liquido'])}" in html
     assert html.count('class="forn-linha"') == len(g.liquido_por_fornecedor())
+    conferir_acentos(re.sub(r"<style>.*?</style>|<[^>]+>|\S+\.pdf", " ", html, flags=re.S), "dashboard")
     # o body usa as variaveis de cor, entao elas precisam estar em :root
     assert re.search(r":root \{\s+color-scheme: light", html)
     assert re.search(r':root:not\(\[data-theme="light"\]\) \{\s+color-scheme: dark', html)

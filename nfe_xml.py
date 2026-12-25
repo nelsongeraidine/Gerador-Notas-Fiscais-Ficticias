@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 NS = "http://www.portalfiscal.inf.br/nfe"
 ET.register_namespace("", NS)
 
-AVISO = "Documento ficticio gerado para fins de treinamento - sem valor fiscal."
+AVISO = "Documento fictício gerado para fins de treinamento - sem valor fiscal."
 
 NCM = {
     "CB-4410": "85444900", "CN-8802": "85366990", "FT-1190": "39191020", "DJ-3320": "85362000",
@@ -71,7 +71,7 @@ def nfe(r, emit, dest, chave_origem=""):
 
     ide = _no(inf, "ide", {
         "cUF": k[:2], "cNF": k[35:43],
-        "natOp": "DEVOLUCAO DE VENDA DE MERCADORIA" if dev else "VENDA DE MERCADORIA",
+        "natOp": "DEVOLUÇÃO DE VENDA DE MERCADORIA" if dev else "VENDA DE MERCADORIA",
         "mod": "55", "serie": int(k[22:25]), "nNF": int(k[25:34]), "dhEmi": _hora(_data(r["emissao"])),
         "tpNF": "0" if dev else "1", "idDest": "1" if emit["uf"] == dest["uf"] else "2",
         "cMunFG": emit["cmun"], "tpImp": "1", "tpEmis": k[34], "cDV": k[43], "tpAmb": "2",
@@ -128,7 +128,7 @@ def evento_cancelamento(r):
     det = _no(inf, "detEvento", versao="1.00")
     _no(det, "descEvento", "Cancelamento")
     _no(det, "nProt", "0" * 15)   # nao houve autorizacao
-    _no(det, "xJust", "Cancelamento ficticio para massa de teste")
+    _no(det, "xJust", "Cancelamento fictício para massa de teste")
     return raiz
 
 

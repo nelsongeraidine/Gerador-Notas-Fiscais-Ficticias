@@ -51,10 +51,10 @@ OUT = os.path.join(BASE, "notas-fiscais")
 PASTA_XML = "notas-fiscais-xml"
 W, H = A4
 
-DEST = ("HASHTAG ELETRO COMERCIO DE ELETRONICOS LTDA", "99.472.905/0001-21",
+DEST = ("HASHTAG ELETRO COMÉRCIO DE ELETRÔNICOS LTDA", "99.472.905/0001-21",
         "Av. Rio Branco, 156 - Sala 1204 - Centro - Rio de Janeiro/RJ - CEP 20040-901")
 
-MES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho",
+MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
        "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 
 # ---------------------------------------------------------------- PALETA
@@ -185,8 +185,8 @@ def rodape_disclaimer(c, pagina=1):
     c.setFont("Helvetica-Oblique", 6.5)
     c.setFillColor(GRAY_TXT)
     c.drawCentredString(W / 2, 10 * mm,
-                         "Documento ficticio gerado para fins de treinamento — sem valor fiscal")
-    c.drawRightString(W - 15 * mm, 10 * mm, f"pag. {pagina}")
+                         "Documento fictício gerado para fins de treinamento — sem valor fiscal")
+    c.drawRightString(W - 15 * mm, 10 * mm, f"pág. {pagina}")
     c.restoreState()
 
 
@@ -209,8 +209,8 @@ def tabela_itens(c, y, itens):
     c.rect(15 * mm, y - 1 * mm, W - 30 * mm, 5.5 * mm, stroke=0, fill=1)
     c.setFont("Helvetica-Bold", 6.5)
     c.setFillColor(colors.white)
-    c.drawString(x_cod, y + 0.8 * mm, "CODIGO")
-    c.drawString(x_desc, y + 0.8 * mm, "DESCRICAO")
+    c.drawString(x_cod, y + 0.8 * mm, "CÓDIGO")
+    c.drawString(x_desc, y + 0.8 * mm, "DESCRIÇÃO")
     c.drawRightString(x_qtd, y + 0.8 * mm, "QTD")
     c.drawRightString(x_unit, y + 0.8 * mm, "UNIT")
     c.drawRightString(x_total, y + 0.8 * mm, "TOTAL")
@@ -232,7 +232,7 @@ def tabela_itens(c, y, itens):
 
 
 def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
-          pagina2=False, cancelada=False, operacao="1 - SAIDA"):
+          pagina2=False, cancelada=False, operacao="1 - SAÍDA"):
     c = canvas.Canvas(path, pagesize=A4)
     faixa_topo(c, H - 8 * mm)
     c.setStrokeColor(GRAY_LINE)
@@ -246,11 +246,11 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     c.drawString(37 * mm, y - 2 * mm, "DANFE")
     c.setFont("Helvetica", 7)
     c.setFillColor(GRAY_TXT)
-    c.drawString(37 * mm, y - 7 * mm, "Documento Auxiliar da Nota Fiscal Eletronica")
+    c.drawString(37 * mm, y - 7 * mm, "Documento Auxiliar da Nota Fiscal Eletrônica")
 
     c.setFillColor(NAVY)
     c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(W - 20 * mm, y - 1 * mm, f"N. {nf}  -  SERIE {serie}")
+    c.drawRightString(W - 20 * mm, y - 1 * mm, f"N. {nf}  -  SÉRIE {serie}")
     c.setFont("Helvetica", 7)
     c.setFillColor(GRAY_TXT)
     c.drawRightString(W - 20 * mm, y - 6 * mm, operacao)
@@ -285,12 +285,12 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     c.drawString(20 * mm, y - 18 * mm, f"CNPJ: {forn['cnpj']}    IE: {forn['ie']}")
     c.setFillColor(colors.black)
     c.setFont("Helvetica", 7.5)
-    c.drawRightString(W - 20 * mm, y - 10 * mm, f"DATA DE EMISSAO: {emissao}")
+    c.drawRightString(W - 20 * mm, y - 10 * mm, f"DATA DE EMISSÃO: {emissao}")
     y -= 24 * mm
     c.setStrokeColor(GRAY_LINE)
     c.line(15 * mm, y, W - 15 * mm, y)
 
-    bloco("DESTINATARIO / REMETENTE", y)
+    bloco("DESTINATÁRIO / REMETENTE", y)
     c.setFont("Helvetica-Bold", 8.5)
     c.setFillColor(colors.black)
     c.drawString(20 * mm, y - 10 * mm, DEST[0])
@@ -302,14 +302,14 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     c.setStrokeColor(GRAY_LINE)
     c.line(15 * mm, y, W - 15 * mm, y)
 
-    bloco("DADOS DOS PRODUTOS / SERVICOS", y)
+    bloco("DADOS DOS PRODUTOS / SERVIÇOS", y)
     y -= 12 * mm
     itens_p1, itens_p2 = (itens[:-ITENS_PAGINA2], itens[-ITENS_PAGINA2:]) if pagina2 else (itens, [])
     y = tabela_itens(c, y, itens_p1)
     if itens_p2:
         c.setFont("Helvetica-Oblique", 7)
         c.setFillColor(GRAY_TXT)
-        c.drawString(38 * mm, y, "Continua na pagina 2")
+        c.drawString(38 * mm, y, "Continua na página 2")
         y -= 5 * mm
 
     y -= 3 * mm
@@ -327,7 +327,7 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     if obs:
         c.setFont("Helvetica", 7)
         c.setFillColor(GRAY_TXT)
-        c.drawString(20 * mm, y - 18 * mm, "INFORMACOES COMPLEMENTARES:")
+        c.drawString(20 * mm, y - 18 * mm, "INFORMAÇÕES COMPLEMENTARES:")
         c.drawString(20 * mm, y - 22 * mm, obs)
 
     if cancelada:
@@ -347,12 +347,12 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
         faixa_topo(c, H - 8 * mm)
         c.setFont("Helvetica-Bold", 11)
         c.setFillColor(NAVY)
-        c.drawString(20 * mm, H - 22 * mm, "DANFE - CONTINUACAO")
+        c.drawString(20 * mm, H - 22 * mm, "DANFE - CONTINUAÇÃO")
         c.setFont("Helvetica", 8)
         c.setFillColor(GRAY_TXT)
         c.drawString(20 * mm, H - 29 * mm, f"Nota Fiscal n. {nf} - {forn['nome']}")
         c.setFillColor(colors.black)
-        c.drawString(20 * mm, H - 37 * mm, "Continuacao dos itens:")
+        c.drawString(20 * mm, H - 37 * mm, "Continuação dos itens:")
         yy = tabela_itens(c, H - 45 * mm, itens_p2)
         c.setFont("Helvetica-Bold", 9)
         c.setFillColor(NAVY)
@@ -387,7 +387,7 @@ def simples(path, forn, nf, emissao, desc, total, venc):
 
     c.setFillColor(ACCENT)
     c.setFont("Helvetica-Bold", 11)
-    c.drawString(20 * mm, y, f"NOTA FISCAL DE SERVICO No {nf}")
+    c.drawString(20 * mm, y, f"NOTA FISCAL DE SERVIÇO Nº {nf}")
     c.setFillColor(GRAY_TXT)
     c.setFont("Helvetica", 9)
     c.drawRightString(W - 20 * mm, y, f"Data: {emissao}")
@@ -407,7 +407,7 @@ def simples(path, forn, nf, emissao, desc, total, venc):
     c.rect(15 * mm, y - 1 * mm, W - 30 * mm, 6 * mm, stroke=0, fill=1)
     c.setFont("Helvetica-Bold", 8.5)
     c.setFillColor(colors.white)
-    c.drawString(20 * mm, y + 0.7 * mm, "DISCRIMINACAO DOS SERVICOS")
+    c.drawString(20 * mm, y + 0.7 * mm, "DISCRIMINAÇÃO DOS SERVIÇOS")
     y -= 10 * mm
     c.setFont("Helvetica", 9)
     c.setFillColor(colors.black)
@@ -447,10 +447,10 @@ def recibo(path, forn, nf, emissao_ext, total, servico, venc):
     y = H - 45 * mm
     c.setFont("Times-Bold", 17)
     c.setFillColor(NAVY)
-    c.drawCentredString(W / 2, y, "RECIBO DE PRESTACAO DE SERVICOS")
+    c.drawCentredString(W / 2, y, "RECIBO DE PRESTAÇÃO DE SERVIÇOS")
     c.setFont("Times-Roman", 10)
     c.setFillColor(GRAY_TXT)
-    c.drawCentredString(W / 2, y - 7 * mm, f"Documento no {nf}")
+    c.drawCentredString(W / 2, y - 7 * mm, f"Documento nº {nf}")
     y -= 22 * mm
 
     c.setFillColor(colors.HexColor("#EAF1FF"))
@@ -462,8 +462,8 @@ def recibo(path, forn, nf, emissao_ext, total, servico, venc):
 
     c.setFont("Times-Roman", 11)
     c.setFillColor(colors.black)
-    txt = (f"Recebi(emos) de {DEST[0]}, inscrita no CNPJ sob o no {DEST[1]}, "
-           f"a importancia acima referente a {servico}.")
+    txt = (f"Recebi(emos) de {DEST[0]}, inscrita no CNPJ sob o nº {DEST[1]}, "
+           f"a importância acima referente a {servico}.")
     words, line = txt.split(), ""
     for w in words:
         if c.stringWidth(line + w + " ", "Times-Roman", 11) > W - 40 * mm:
@@ -500,10 +500,10 @@ def boleto(path, forn, nf, venc, total, docnum, barras):
     logotipo(c, 15 * mm, y - 9 * mm, forn["nome"], tamanho=11 * mm)
     c.setFont("Helvetica-Bold", 11)
     c.setFillColor(NAVY)
-    c.drawString(29 * mm, y - 3 * mm, f"BANCO FICTICIO {BANCO}")
+    c.drawString(29 * mm, y - 3 * mm, f"BANCO FICTÍCIO {BANCO}")
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRAY_TXT)
-    c.drawString(29 * mm, y - 8 * mm, "Ficha de Compensacao")
+    c.drawString(29 * mm, y - 8 * mm, "Ficha de Compensação")
 
     c.setFont("Helvetica-Bold", 9)
     c.setFillColor(colors.black)
@@ -523,7 +523,7 @@ def boleto(path, forn, nf, venc, total, docnum, barras):
         c.setFillColor(NAVY if destaque else colors.black)
         c.drawString(x, yy - 4.5 * mm, valor)
 
-    campo("Beneficiario", f"{forn['nome']}  -  CNPJ {forn['cnpj']}", 15 * mm, y)
+    campo("Beneficiário", f"{forn['nome']}  -  CNPJ {forn['cnpj']}", 15 * mm, y)
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRAY_TXT)
     c.drawRightString(W - 15 * mm, y, "Vencimento")
@@ -546,7 +546,7 @@ def boleto(path, forn, nf, venc, total, docnum, barras):
     c.line(15 * mm, y, W - 15 * mm, y)
     y -= 8 * mm
 
-    campo("Numero do documento", docnum, 15 * mm, y)
+    campo("Número do documento", docnum, 15 * mm, y)
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRAY_TXT)
     c.drawRightString(W - 15 * mm, y, "(=) Valor do documento")
@@ -561,17 +561,17 @@ def boleto(path, forn, nf, venc, total, docnum, barras):
 
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRAY_TXT)
-    c.drawString(15 * mm, y, "Instrucoes")
+    c.drawString(15 * mm, y, "Instruções")
     c.setFont("Helvetica", 8)
     c.setFillColor(colors.black)
-    c.drawString(15 * mm, y - 5 * mm, f"Referente a Nota Fiscal {nf}.")
-    c.drawString(15 * mm, y - 9.5 * mm, "Apos o vencimento, cobrar multa de 2% e juros de 1% ao mes.")
+    c.drawString(15 * mm, y - 5 * mm, f"Referente à Nota Fiscal {nf}.")
+    c.drawString(15 * mm, y - 9.5 * mm, "Após o vencimento, cobrar multa de 2% e juros de 1% ao mês.")
 
     c.setStrokeColor(GRAY_LINE)
     c.line(15 * mm, 33 * mm, W - 15 * mm, 33 * mm)
     c.setFont("Helvetica", 7)
     c.setFillColor(GRAY_TXT)
-    c.drawString(15 * mm, 28 * mm, "Autenticacao mecanica")
+    c.drawString(15 * mm, 28 * mm, "Autenticação mecânica")
 
     # 44 digitos em I2of5 com ratio 3 ocupam 405 modulos; a norma pede 103 mm x 13 mm
     bc = barcode.I2of5(barras, barWidth=103 * mm / 405, ratio=3, barHeight=13 * mm,
@@ -588,56 +588,56 @@ F = {
              "ie": "86.412.339", "end": "Rod. Presidente Dutra, km 163 - Guarulhos/SP - CEP 07034-000"},
  "alpha2":  {"nome": "ALPHA DISTRIB. COMPONENTES LTDA - ME", "cnpj": "99.331.208/0001-50",
              "ie": "86.412.339", "end": "Rod. Pres. Dutra, km 163 - Guarulhos/SP"},
- "beta":    {"nome": "BETA LOGISTICA E TRANSPORTES S.A.", "cnpj": "99.905.114/0001-48",
-             "ie": "77.201.884", "end": "Av. Brasil, 22400 - Iraja - Rio de Janeiro/RJ - CEP 21530-001"},
- "cerrado": {"nome": "CERRADO EMBALAGENS INDUSTRIA LTDA", "cnpj": "99.660.473/0001-82",
-             "ie": "55.309.117", "end": "Distrito Industrial, Quadra 7 - Anapolis/GO - CEP 75132-020"},
- "delta":   {"nome": "DELTA SOLUCOES EM TI LTDA", "cnpj": "99.208.665/0001-52",
+ "beta":    {"nome": "BETA LOGÍSTICA E TRANSPORTES S.A.", "cnpj": "99.905.114/0001-48",
+             "ie": "77.201.884", "end": "Av. Brasil, 22400 - Irajá - Rio de Janeiro/RJ - CEP 21530-001"},
+ "cerrado": {"nome": "CERRADO EMBALAGENS INDÚSTRIA LTDA", "cnpj": "99.660.473/0001-82",
+             "ie": "55.309.117", "end": "Distrito Industrial, Quadra 7 - Anápolis/GO - CEP 75132-020"},
+ "delta":   {"nome": "DELTA SOLUÇÕES EM TI LTDA", "cnpj": "99.208.665/0001-52",
              "ie": "ISENTO", "end": "Rua da Assembleia, 10 - Sala 3301 - Rio de Janeiro/RJ"},
- "eletro":  {"nome": "ELETROPECAS SUL COMERCIO LTDA", "cnpj": "99.774.520/0001-19",
+ "eletro":  {"nome": "ELETROPEÇAS SUL COMÉRCIO LTDA", "cnpj": "99.774.520/0001-19",
              "ie": "243/0091772", "end": "Av. Ipiranga, 6681 - Porto Alegre/RS - CEP 90619-900"},
- "fenix":   {"nome": "FENIX MATERIAIS ELETRICOS EIRELI", "cnpj": "99.117.903/0001-14",
+ "fenix":   {"nome": "FÊNIX MATERIAIS ELÉTRICOS EIRELI", "cnpj": "99.117.903/0001-14",
              "ie": "33.918.220", "end": "Rua Silva Jardim, 405 - Belo Horizonte/MG"},
- "gama":    {"nome": "GAMA SERVICOS CONTABEIS LTDA", "cnpj": "99.442.089/0001-03",
-             "ie": "ISENTO", "end": "Rua Voluntarios da Patria, 190 - Botafogo - Rio de Janeiro/RJ"},
+ "gama":    {"nome": "GAMA SERVIÇOS CONTÁBEIS LTDA", "cnpj": "99.442.089/0001-03",
+             "ie": "ISENTO", "end": "Rua Voluntários da Pátria, 190 - Botafogo - Rio de Janeiro/RJ"},
  "horizon": {"nome": "HORIZONTE MARKETING DIGITAL ME", "cnpj": "99.550.712/0001-41",
-             "ie": "ISENTO", "end": "Rua Visconde de Piraja, 550 - Ipanema - Rio de Janeiro/RJ"},
- "ita":     {"nome": "ITAOCA IMPORTACAO E EXPORTACAO LTDA", "cnpj": "99.983.226/0001-17",
-             "ie": "41.775.083", "end": "Av. Portuaria, 1200 - Itajai/SC - CEP 88301-600"},
+             "ie": "ISENTO", "end": "Rua Visconde de Pirajá, 550 - Ipanema - Rio de Janeiro/RJ"},
+ "ita":     {"nome": "ITAOCA IMPORTAÇÃO E EXPORTAÇÃO LTDA", "cnpj": "99.983.226/0001-17",
+             "ie": "41.775.083", "end": "Av. Portuária, 1200 - Itajaí/SC - CEP 88301-600"},
  "jaguar":  {"nome": "JAGUAR FERRAMENTAS INDUSTRIAIS LTDA", "cnpj": "99.006.441/0001-68",
              "ie": "90.334.507", "end": "Rua Joinville, 88 - Blumenau/SC"},
- "kappa":   {"nome": "KAPPA LIMPEZA E CONSERVACAO LTDA", "cnpj": "99.877.360/0001-33",
-             "ie": "ISENTO", "end": "Rua Sao Clemente, 300 - Botafogo - Rio de Janeiro/RJ"},
+ "kappa":   {"nome": "KAPPA LIMPEZA E CONSERVAÇÃO LTDA", "cnpj": "99.877.360/0001-33",
+             "ie": "ISENTO", "end": "Rua São Clemente, 300 - Botafogo - Rio de Janeiro/RJ"},
 }
 
 # Enderecos estruturados para o XML. CRT: 1 = Simples Nacional, 3 = regime normal (S.A. nao pode ser Simples).
-_GUARULHOS = {"lgr": "Rod. Presidente Dutra, km 163", "nro": "S/N", "bairro": "NAO INFORMADO", "cmun": "3518800",
+_GUARULHOS = {"lgr": "Rod. Presidente Dutra, km 163", "nro": "S/N", "bairro": "NÃO INFORMADO", "cmun": "3518800",
               "mun": "Guarulhos", "uf": "SP", "cep": "07034000", "crt": "1"}
 ENDERECO = {
     "alpha": _GUARULHOS, "alpha2": _GUARULHOS,
-    "beta": {"lgr": "Av. Brasil", "nro": "22400", "bairro": "Iraja", "cmun": "3304557",
+    "beta": {"lgr": "Av. Brasil", "nro": "22400", "bairro": "Irajá", "cmun": "3304557",
              "mun": "Rio de Janeiro", "uf": "RJ", "cep": "21530001", "crt": "3"},
     "cerrado": {"lgr": "Distrito Industrial, Quadra 7", "nro": "S/N", "bairro": "Distrito Industrial",
-                "cmun": "5201108", "mun": "Anapolis", "uf": "GO", "cep": "75132020", "crt": "1"},
-    "eletro": {"lgr": "Av. Ipiranga", "nro": "6681", "bairro": "NAO INFORMADO", "cmun": "4314902",
+                "cmun": "5201108", "mun": "Anápolis", "uf": "GO", "cep": "75132020", "crt": "1"},
+    "eletro": {"lgr": "Av. Ipiranga", "nro": "6681", "bairro": "NÃO INFORMADO", "cmun": "4314902",
                "mun": "Porto Alegre", "uf": "RS", "cep": "90619900", "crt": "1"},
-    "fenix": {"lgr": "Rua Silva Jardim", "nro": "405", "bairro": "NAO INFORMADO", "cmun": "3106200",
+    "fenix": {"lgr": "Rua Silva Jardim", "nro": "405", "bairro": "NÃO INFORMADO", "cmun": "3106200",
               "mun": "Belo Horizonte", "uf": "MG", "cep": "30000000", "crt": "1"},
-    "ita": {"lgr": "Av. Portuaria", "nro": "1200", "bairro": "NAO INFORMADO", "cmun": "4208203",
-            "mun": "Itajai", "uf": "SC", "cep": "88301600", "crt": "1"},
-    "jaguar": {"lgr": "Rua Joinville", "nro": "88", "bairro": "NAO INFORMADO", "cmun": "4202404",
+    "ita": {"lgr": "Av. Portuária", "nro": "1200", "bairro": "NÃO INFORMADO", "cmun": "4208203",
+            "mun": "Itajaí", "uf": "SC", "cep": "88301600", "crt": "1"},
+    "jaguar": {"lgr": "Rua Joinville", "nro": "88", "bairro": "NÃO INFORMADO", "cmun": "4202404",
                "mun": "Blumenau", "uf": "SC", "cep": "89000000", "crt": "1"},
 }
 DEST_XML = {"nome": DEST[0], "cnpj": DEST[1], "lgr": "Av. Rio Branco", "nro": "156", "bairro": "Centro",
             "cmun": "3304557", "mun": "Rio de Janeiro", "uf": "RJ", "cep": "20040901"}
 
-PROD = [("CB-4410", "Cabo flexivel 2,5mm 750V rolo 100m"), ("CN-8802", "Conector RJ45 cat6 blindado cx 100un"),
+PROD = [("CB-4410", "Cabo flexível 2,5mm 750V rolo 100m"), ("CN-8802", "Conector RJ45 cat6 blindado cx 100un"),
         ("FT-1190", "Fita isolante 19mm x 20m"), ("DJ-3320", "Disjuntor bipolar 40A curva C"),
-        ("TR-7715", "Transformador 500VA bivolt"), ("LM-2204", "Luminaria LED 36W 4000K"),
-        ("PL-0093", "Placa de montagem 300x400mm"), ("RS-5561", "Resistor precisao 1% kit 500un"),
-        ("EM-3341", "Caixa papelao ondulado 40x30x25"), ("EM-7782", "Plastico bolha bobina 1,2m x 100m"),
-        ("FR-2210", "Frete rodoviario carga fracionada"), ("PC-9931", "Fonte chaveada 12V 10A"),
-        ("SN-1123", "Sensor de presenca infravermelho"), ("TM-4402", "Terminal tubular ilhos kit 1000un")]
+        ("TR-7715", "Transformador 500VA bivolt"), ("LM-2204", "Luminária LED 36W 4000K"),
+        ("PL-0093", "Placa de montagem 300x400mm"), ("RS-5561", "Resistor precisão 1% kit 500un"),
+        ("EM-3341", "Caixa papelão ondulado 40x30x25"), ("EM-7782", "Plástico bolha bobina 1,2m x 100m"),
+        ("FR-2210", "Frete rodoviário carga fracionada"), ("PC-9931", "Fonte chaveada 12V 10A"),
+        ("SN-1123", "Sensor de presença infravermelho"), ("TM-4402", "Terminal tubular ilhós kit 1000un")]
 
 registros = []
 
@@ -648,12 +648,12 @@ EXCLUIDOS = ("CANCELADA", "DUPLICADO", "BOLETO")
 
 MOTIVO = {
     "NF-e produto": "Nota a pagar",
-    "NFS-e servico": "Nota de servico a pagar",
+    "NFS-e servico": "Nota de serviço a pagar",
     "Recibo": "Recibo a pagar",
-    "DEVOLUCAO": "Credito: abate do total",
-    "CANCELADA": "Nota cancelada: nao ha o que pagar",
-    "DUPLICADO": "Copia de nota ja contada",
-    "BOLETO": "Cobranca de nota ja contada",
+    "DEVOLUCAO": "Crédito: abate do total",
+    "CANCELADA": "Nota cancelada: não há o que pagar",
+    "DUPLICADO": "Cópia de nota já contada",
+    "BOLETO": "Cobrança de nota já contada",
 }
 
 
@@ -708,17 +708,17 @@ ORDEM_BASE = [
 QTD_MINIMA, QTD_MAXIMA = 10, 5000
 
 DESCRICOES = {
-    "delta_a": lambda em: [f"Manutencao mensal de infraestrutura de rede - competencia {comp(em)}",
-                            "Suporte tecnico remoto - 20 horas contratadas",
-                            "Licenca de monitoramento - 12 pontos"],
-    "delta_b": lambda em: [f"Manutencao mensal de infraestrutura de rede - competencia {comp(em)}",
-                            "Suporte tecnico remoto - 20 horas contratadas"],
-    "gama": lambda em: [f"Honorarios contabeis - competencia {comp(em)}",
-                         "Escrituracao fiscal e folha de pagamento (31 colaboradores)"],
-    "horiz_a": lambda em: ["Gestao de trafego pago - Meta Ads e Google Ads",
-                            "Producao de 8 criativos estaticos", "Relatorio de performance mensal"],
-    "horiz_b": lambda em: [f"Verba de midia repassada - campanha institucional {comp(em).split('/')[0]}"],
-    "kappa": lambda em: ["Servico de limpeza e conservacao - posto fixo 8h/dia",
+    "delta_a": lambda em: [f"Manutenção mensal de infraestrutura de rede - competência {comp(em)}",
+                            "Suporte técnico remoto - 20 horas contratadas",
+                            "Licença de monitoramento - 12 pontos"],
+    "delta_b": lambda em: [f"Manutenção mensal de infraestrutura de rede - competência {comp(em)}",
+                            "Suporte técnico remoto - 20 horas contratadas"],
+    "gama": lambda em: [f"Honorários contábeis - competência {comp(em)}",
+                         "Escrituração fiscal e folha de pagamento (31 colaboradores)"],
+    "horiz_a": lambda em: ["Gestão de tráfego pago - Meta Ads e Google Ads",
+                            "Produção de 8 criativos estáticos", "Relatório de performance mensal"],
+    "horiz_b": lambda em: [f"Verba de mídia repassada - campanha institucional {comp(em).split('/')[0]}"],
+    "kappa": lambda em: ["Serviço de limpeza e conservação - posto fixo 8h/dia",
                           "Fornecimento de materiais de higiene"],
 }
 
@@ -746,10 +746,10 @@ def emitir_danfe(destino, arq, fk, nf, serie, em, vc, its, semente, tipo="NF-e p
         obs = "Deve ficar FORA do total a pagar"
     elif tipo == "DEVOLUCAO":
         codigo = nfe_xml.cfop(True, ENDERECO[fk]["uf"], DEST_XML["uf"])
-        obs_pdf = f"NF de DEVOLUCAO de mercadoria ref. NF {refere_se_a}. CFOP {codigo}."
-        obs = "Entra como credito (valor negativo)"
+        obs_pdf = f"NF de DEVOLUÇÃO de mercadoria ref. NF {refere_se_a}. CFOP {codigo}."
+        obs = "Entra como crédito (valor negativo)"
     danfe(os.path.join(destino, arq), fo, nf, serie, f(em), its, t, k, obs=obs_pdf, pagina2=paginas == 2,
-          cancelada=tipo == "CANCELADA", operacao="0 - ENTRADA" if tipo == "DEVOLUCAO" else "1 - SAIDA")
+          cancelada=tipo == "CANCELADA", operacao="0 - ENTRADA" if tipo == "DEVOLUCAO" else "1 - SAÍDA")
     valor = {"CANCELADA": 0.0, "DEVOLUCAO": -t}.get(tipo, t)
     add(arq, fo["nome"], fo["cnpj"], nf, f(em), "" if tipo == "CANCELADA" else f(vc), valor, tipo, obs,
         valor_documento=t, itens_doc=its, paginas=paginas, chave_acesso=k, refere_se_a=refere_se_a,
@@ -772,7 +772,7 @@ def emitir_boleto(destino, arq, fk, nf, vc, docnum):
     barras = codigo_barras(d(vc), valor, docnum)
     boleto(os.path.join(destino, arq), F[fk], nf, f(vc), valor, docnum, barras)
     add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, "", f(vc), valor, "BOLETO",
-        f"Cobranca da NF {nf} - NAO somar de novo", refere_se_a=nf, barras=barras)
+        f"Cobrança da NF {nf} - NÃO somar de novo", refere_se_a=nf, barras=barras)
 
 
 def gerar_tudo(destino, quantidade=len(ORDEM_BASE)):
@@ -805,7 +805,7 @@ def gerar_base(destino, usar):
 
     emitir_danfe(destino, "NFe_34122_itaoca.pdf", "ita", "34122", "1", "28/06/2026", "28/07/2026",
                  itens(6, "ita2p"), "ita2p", obs_pdf="Mercadoria importada. DI 26/0455102-8.", paginas=2,
-                 obs="Nota com 2 paginas - itens continuam na pag. 2")
+                 obs="Nota com 2 páginas - itens continuam na pág. 2")
     emitir_danfe(destino, "fenix-2251-CANCELADA.pdf", "fenix", "2251", "1", "10/06/2026", "05/07/2026",
                  itens(3, "canc"), "canc", tipo="CANCELADA", cancelada_em="11/06/2026")
     emitir_danfe(destino, "NFe_7755_devolucao.pdf", "eletro", "7755", "4", "14/06/2026", "",
@@ -813,7 +813,7 @@ def gerar_base(destino, usar):
                  refere_se_a="7741")
     emitir_danfe(destino, "NFe_12045 (1).pdf", "alpha", "12045", "1", "03/06/2026", "10/07/2026",
                  itens(3, "NFe_12045.pdf"), "NFe_12045.pdf", tipo="DUPLICADO",
-                 obs="Mesma NF do arquivo NFe_12045.pdf - contar uma vez so", refere_se_a="12045")
+                 obs="Mesma NF do arquivo NFe_12045.pdf - contar uma vez só", refere_se_a="12045")
 
     simples_cfg = [
         ("delta_nfse_1104.pdf", "delta", "1104", "08/06/2026", "08/07/2026", "delta_a", 4850.00),
@@ -829,13 +829,13 @@ def gerar_base(destino, usar):
 
     recibo_cfg = [
         ("recibo_kappa_junho.pdf", "kappa", "R-0451", "12/06/2026", "27/06/2026", 1450.00,
-         "servicos extras de limpeza pos-obra realizados no deposito da Av. Brasil"),
+         "serviços extras de limpeza pós-obra realizados no depósito da Av. Brasil"),
         ("recibo_gama_extra.pdf", "gama", "R-0088", "19/06/2026", "19/07/2026", 980.00,
-         "elaboracao de laudo contabil complementar para abertura de filial"),
+         "elaboração de laudo contábil complementar para abertura de filial"),
         ("recibo_delta_projeto.pdf", "delta", "R-2210", "22/06/2026", "22/07/2026", 6300.00,
-         "projeto de migracao do servidor de arquivos para nuvem, fase 1 de 3"),
+         "projeto de migração do servidor de arquivos para nuvem, fase 1 de 3"),
         ("recibo_horizonte_consultoria.pdf", "horizon", "R-0777", "25/06/2026", "10/07/2026", 2200.00,
-         "consultoria avulsa de posicionamento de marca - 2 sessoes"),
+         "consultoria avulsa de posicionamento de marca - 2 sessões"),
     ]
     for arq, fk, nf, em, vc, val, serv in recibo_cfg:
         if arq in usar:
@@ -879,7 +879,7 @@ def gerar_extras(destino, quantos):
             if tipo == "nota":
                 paginas = 2 if qtd > 3 and r.random() < 0.3 else 1
                 emitir_danfe(destino, arq, fk, nf, "1", em, vc, nota["its"], arq, paginas=paginas,
-                             obs="Nota com 2 paginas - itens continuam na pag. 2" if paginas == 2 else "")
+                             obs="Nota com 2 páginas - itens continuam na pág. 2" if paginas == 2 else "")
                 for fila in livres.values():
                     fila.append(dict(nota, paginas=paginas))
             else:
@@ -893,7 +893,7 @@ def gerar_extras(destino, quantos):
             elif tipo == "DUPLICADO":
                 emitir_danfe(destino, arq, o["fk"], o["nf"], "1", o["em"], o["vc"], o["its"], o["arq"], tipo=tipo,
                              paginas=o["paginas"], refere_se_a=o["nf"],
-                             obs=f"Mesma NF do arquivo {o['arq']} - contar uma vez so")
+                             obs=f"Mesma NF do arquivo {o['arq']} - contar uma vez só")
             else:
                 de = datetime.strptime(o["em"], "%d/%m/%Y").date()
                 emitir_danfe(destino, arq, o["fk"], nf, "1", dia(min(de + timedelta(days=5), ANCORA)), "",
@@ -1068,6 +1068,8 @@ def resumo(pasta=OUT):
 
 
 # ---------------------------------------------------------------- DASHBOARD (contas a pagar)
+# os tipos em `registros` sao codigos, sem acento; aqui e so o texto exibido
+TIPO_LABEL = {"DEVOLUCAO": "DEVOLUÇÃO"}
 STATUS_LABEL = {"atrasado": "Atrasado", "semana": "Vence em 7 dias", "futuro": "A vencer"}
 
 
@@ -1137,7 +1139,7 @@ def gerar_dashboard(caminho=os.path.join(BASE, "dashboard.html")):
         return f'''
         <li class="aud-item">
           <div class="aud-topo">
-            <strong>{_esc(r["tipo"])}</strong>
+            <strong>{_esc(TIPO_LABEL.get(r["tipo"], r["tipo"]))}</strong>
             <span class="aud-forn">{_esc(_nome_forn(r["fornecedor"]))} &middot; NF {_esc(r["nf"])}</span>
             <span class="aud-valor">{sinal} R$ {brl(abs(r["valor"]))}</span>
           </div>
@@ -1160,7 +1162,7 @@ def gerar_dashboard(caminho=os.path.join(BASE, "dashboard.html")):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Contas a Pagar - Notas Fiscais Ficticias</title>
+<title>Contas a Pagar - Notas Fiscais Fictícias</title>
 <style>
   :root {{
     color-scheme: light;
@@ -1273,40 +1275,40 @@ def gerar_dashboard(caminho=os.path.join(BASE, "dashboard.html")):
   <div class="wrap">
     <header>
       <h1>Contas a pagar</h1>
-      <p>Posicao em {DATA_REFERENCIA.strftime("%d/%m/%Y")} &middot; semana de {DATA_GRAVACAO.strftime("%d/%m/%Y")} &middot; {len(registros)} documentos processados &middot; gerado em {datetime.now().strftime("%d/%m/%Y %H:%M")}</p>
+      <p>Posição em {DATA_REFERENCIA.strftime("%d/%m/%Y")} &middot; semana de {DATA_GRAVACAO.strftime("%d/%m/%Y")} &middot; {len(registros)} documentos processados &middot; gerado em {datetime.now().strftime("%d/%m/%Y %H:%M")}</p>
     </header>
 
     <main>
     <div class="kpis">
       <div class="kpi">
-        <div class="label">Total liquido a pagar</div>
+        <div class="label">Total líquido a pagar</div>
         <div class="value">R$ {kpi_total}</div>
-        <div class="sub">ja descontando cancelamentos, devolucoes e duplicatas</div>
+        <div class="sub">já descontando cancelamentos, devoluções e duplicatas</div>
       </div>
       <div class="kpi alerta">
-        <div class="label">Ja vencido</div>
+        <div class="label">Já vencido</div>
         <div class="value">R$ {kpi_atraso_val}</div>
         <div class="sub">{kpi_atraso_qtd} conta{"s" if kpi_atraso_qtd != 1 else ""}</div>
       </div>
       <div class="kpi">
-        <div class="label">Vence nos proximos 7 dias</div>
+        <div class="label">Vence nos próximos 7 dias</div>
         <div class="value">R$ {kpi_semana_val}</div>
         <div class="sub">{kpi_semana_qtd} conta{"s" if kpi_semana_qtd != 1 else ""}</div>
       </div>
       <div class="kpi">
-        <div class="label">Documentos excluidos do total</div>
+        <div class="label">Documentos excluídos do total</div>
         <div class="value">{len(excluidos)}</div>
-        <div class="sub">cancelada, duplicata e boleto ja contabilizado</div>
+        <div class="sub">cancelada, duplicata e boleto já contabilizado</div>
       </div>
     </div>
 
     <div class="card">
-      <h2>Vencimentos por situacao</h2>
+      <h2>Vencimentos por situação</h2>
       {linhas_bucket}
     </div>
 
     <div class="card">
-      <h2>Valor liquido por fornecedor</h2>
+      <h2>Valor líquido por fornecedor</h2>
       {linhas_forn}
     </div>
 
@@ -1315,19 +1317,19 @@ def gerar_dashboard(caminho=os.path.join(BASE, "dashboard.html")):
       <div class="table-scroll">
       <table>
         <caption class="sr-only">Notas fiscais pendentes de pagamento, ordenadas por vencimento</caption>
-        <thead><tr><th scope="col">Fornecedor</th><th scope="col">NF</th><th scope="col">Vencimento</th><th scope="col">Situacao</th><th scope="col" style="text-align:right">Valor</th></tr></thead>
+        <thead><tr><th scope="col">Fornecedor</th><th scope="col">NF</th><th scope="col">Vencimento</th><th scope="col">Situação</th><th scope="col" style="text-align:right">Valor</th></tr></thead>
         <tbody>{linhas_tabela}</tbody>
       </table>
       </div>
     </div>
 
     <div class="card">
-      <h2>Auditoria automatica ({len(excluidos) + len(creditos)} itens fora da soma direta)</h2>
+      <h2>Auditoria automática ({len(excluidos) + len(creditos)} itens fora da soma direta)</h2>
       <ul class="aud-list">{itens_auditoria}</ul>
     </div>
     </main>
 
-    <footer>Dados ficticios gerados para fins de treinamento - sem valor fiscal.</footer>
+    <footer>Dados fictícios gerados para fins de treinamento - sem valor fiscal.</footer>
   </div>
 </div>
 </body>
