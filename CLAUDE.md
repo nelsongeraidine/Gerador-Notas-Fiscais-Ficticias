@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Gerador de notas fiscais fictícias em PDF (DANFE, NFS-e Simples Nacional, recibo, boleto) para uso como massa de dados de teste. Não é uma aplicação real de emissão fiscal — os documentos têm rodapé "Documento fictício... sem valor fiscal" e não têm validade jurídica.
 
-O gerador está em `gerar_notas_fiscais.py`; o XML da NF-e, em `nfe_xml.py`. Os testes ficam em `tests/test_massa.py`; não há lint nem build.
+O gerador está em `gerar_notas_fiscais.py`; o XML da NF-e, em `nfe_xml.py`; a simulação de escaneados, em `escaner.py`. Os testes ficam em `tests/test_massa.py`; não há lint nem build.
 
 ## Comandos
 
@@ -15,7 +15,7 @@ python gerar_notas_fiscais.py
 ```
 Gera (ou regenera do zero) os PDFs em `notas-fiscais/`. `main()` gera tudo em pasta temporária e `publicar()` troca os PDFs; se algum estiver aberto em outro programa, aborta sem alterar nada. `publicar()` só sobrescreve ou apaga o que está em `.gerados.json` (manifesto na pasta de saída): nunca voltar a apagar por extensão, porque `--saida` pode apontar para uma pasta com notas reais.
 
-Parâmetros: `--data`, `--seed`, `--quantidade`, `--saida`, `--gabarito` (ver `--help` e README). Sem `--seed`, a massa padrão de 33 documentos precisa continuar idêntica.
+Parâmetros: `--data`, `--seed`, `--quantidade`, `--escaneados`, `--saida`, `--gabarito` (ver `--help` e README). Sem `--seed`, a massa padrão de 33 documentos precisa continuar idêntica.
 
 ```
 python gerar_notas_fiscais.py --gabarito
@@ -28,9 +28,9 @@ python -m pytest
 ```
 Reabre os PDFs com `pdfplumber` e confere contra o gabarito. Rodar depois de qualquer mudança em layout ou dados.
 
-No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` via pip se faltar, roda o script com `--gabarito` e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
+No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` e `pypdfium2` via pip se faltarem, roda o script com `--gabarito` e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
 
-Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.common.I2of5`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
+Dependências: `pypdfium2`, só para os escaneados, e `reportlab` (inclui `reportlab.graphics.barcode.common.I2of5`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
 
 ## Arquitetura
 
@@ -68,6 +68,10 @@ CNPJ, chave de acesso e linha digitável têm dígitos verificadores corretos e 
 - A ordem das chaves dos `dict` em `_no()` é a ordem do schema.
 - Fornecedor novo que emite NF-e precisa de entrada em `ENDERECO` (código IBGE e CRT); produto novo, em `NCM`.
 - Tributos não são modelados (CSOSN 102 ou CST 41; sem IBS/CBS, que é obrigatório em notas reais: regime normal desde 03/08/2026, Simples a partir de 01/01/2027).
+
+### Escaneados (`escaner.py`)
+
+`escanear_pdfs()` roda depois de `gerar_tudo()` e troca alguns PDFs por imagem (padrão: só `scan_*.pdf`). Os testes de conteúdo leem a massa antes dessa etapa, porque dependem do texto. Ao mexer nos defeitos em `_envelhecer()`, conferir com um OCR de verdade: o documento precisa continuar legível.
 
 ### Casos especiais propositalmente embutidos nos dados
 

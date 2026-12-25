@@ -19,12 +19,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -c "import reportlab" >nul 2>nul
+python -c "import reportlab, pypdfium2" >nul 2>nul
 if errorlevel 1 (
-    echo Instalando dependencia "reportlab" ^(so na primeira vez^)...
-    python -m pip install --quiet reportlab
+    echo Instalando dependencias ^(so na primeira vez^)...
+    python -m pip install --quiet reportlab pypdfium2
     if errorlevel 1 (
-        echo [ERRO] Nao foi possivel instalar o reportlab. Verifique sua conexao.
+        echo [ERRO] Nao foi possivel instalar as dependencias. Verifique sua conexao.
         pause
         exit /b 1
     )

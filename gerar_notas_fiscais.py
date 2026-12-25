@@ -9,7 +9,8 @@ zebra striping, codigo de barras I2of5 (padrao FEBRABAN) no boleto e selo de
 "documento ficticio" em rodape.
 
 Uso:
-    python gerar_notas_fiscais.py [--data D] [--seed N] [--quantidade N] [--saida PASTA] [--gabarito]
+    python gerar_notas_fiscais.py [--data D] [--seed N] [--quantidade N] [--escaneados PCT]
+                                  [--saida PASTA] [--gabarito]
 ou, no Windows, duplo clique em "Gerar Notas Fiscais.bat".
 """
 import argparse, os, re, random, json, shutil, tempfile, time, html as html_lib
@@ -21,6 +22,7 @@ from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from reportlab.graphics.barcode import common as barcode
 
+import escaner
 import nfe_xml
 
 # ---------------------------------------------------------------- ANCORAGEM DE DATA
@@ -669,7 +671,7 @@ def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_docum
         soma_no_total=soma, valor_no_total=valor if soma else 0.0, motivo=MOTIVO[tipo],
         chave_acesso=chave_acesso, codigo_barras=barras,
         linha_digitavel=linha_digitavel(barras) if barras else "",
-        xml=f"{chave_acesso}-nfe.xml" if chave_acesso else "",
+        escaneado=False, xml=f"{chave_acesso}-nfe.xml" if chave_acesso else "",
         xml_cancelamento=f"{chave_acesso}-canc.xml" if cancelada_em else "",
         vencimento_impresso=venc_impresso or venc, cancelada_em=cancelada_em, info_complementar=info or "",
         refere_se_a=refere_se_a, paginas=paginas, descricao=list(descricao),
@@ -907,6 +909,21 @@ def gerar_extras(destino, quantos):
                 emitir_recibo(destino, arq, fk, f"R-{nf}", em, vc, valor, servico)
 
 
+def escanear_pdfs(destino, porcentagem=None):
+    """Transforma parte dos PDFs em imagem, sem texto. None = so os scan_*.pdf do roteiro."""
+    if porcentagem is None:
+        escolhidos = [r for r in registros if r["arquivo"].startswith("scan_")]
+    else:
+        # os scan_*.pdf entram primeiro; o resto e sorteado
+        fila = sorted(registros, key=lambda r: (not r["arquivo"].startswith("scan_"),
+                                                random.Random(_semente("fila:" + r["arquivo"])).random()))
+        quantos = max(1, round(len(registros) * porcentagem / 100)) if porcentagem else 0
+        escolhidos = fila[:quantos]
+    for r in escolhidos:
+        escaner.escanear(os.path.join(destino, r["arquivo"]), _semente(r["arquivo"]))
+        r["escaneado"] = True
+
+
 def gerar_xmls(destino):
     """Grava em `destino` o XML de cada NF-e de `registros`, mais o evento de cada cancelamento.
     A duplicata nao gera arquivo: e o mesmo documento, com a mesma chave."""
@@ -1015,6 +1032,7 @@ def calcular_resumo():
         "semana_de": DATA_GRAVACAO.strftime("%d/%m/%Y"),
         "seed": SEED,
         "documentos": len(registros),
+        "escaneados": sum(r["escaneado"] for r in registros),
         "documentos_no_total": sum(r["soma_no_total"] for r in registros),
         "total_liquido": round(sum(r["valor_no_total"] for r in registros), 2),
         "soma_ingenua": round(sum(r["valor_documento"] for r in registros), 2),
@@ -1038,6 +1056,8 @@ def resumo(pasta=OUT):
     print(f"  Pronto: {r['documentos']} notas fiscais criadas em")
     print(f"  {pasta}")
     print(f"  Datadas para a semana de {r['semana_de']}. Posicao em {r['data_referencia']}.")
+    if r["escaneados"]:
+        print(f"  {r['escaneados']} sao escaneados (imagem, sem texto): so da para ler com OCR.")
     print("=" * 68)
     print()
     for rotulo, g in (("Vencem nos proximos 7 dias ....", r["vencem_em_7_dias"]),
@@ -1337,6 +1357,12 @@ def _arg_quantidade(s):
     return int(s)
 
 
+def _arg_porcentagem(s):
+    if not s.isdecimal() or int(s) > 100:
+        raise argparse.ArgumentTypeError("use um numero inteiro de 0 a 100")
+    return int(s)
+
+
 def _arg_saida(s):
     if not s.strip() or (os.path.exists(s) and not os.path.isdir(s)):
         raise argparse.ArgumentTypeError(f"nao e uma pasta: {s!r}")
@@ -1351,6 +1377,8 @@ def ler_argumentos(argv=None):
                    help="numero que muda itens e valores; o mesmo numero repete a mesma massa")
     p.add_argument("--quantidade", type=_arg_quantidade, default=len(ORDEM_BASE), metavar="N",
                    help=f"total de documentos, de {QTD_MINIMA} a {QTD_MAXIMA} (padrao: {len(ORDEM_BASE)})")
+    p.add_argument("--escaneados", type=_arg_porcentagem, metavar="PCT",
+                   help="porcentagem de PDFs em imagem, sem texto, para testar OCR (padrao: so os scan_*.pdf)")
     p.add_argument("--saida", type=_arg_saida, default=BASE, metavar="PASTA",
                    help="pasta que recebe PDFs, XMLs, dashboard e gabarito (padrao: a do script)")
     p.add_argument("--gabarito", action="store_true",
@@ -1367,6 +1395,7 @@ def main(argv=None):
     # Gera em pasta temporaria: se algo falhar, os arquivos anteriores continuam intactos.
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tmp_xml:
         gerar_tudo(tmp, a.quantidade)
+        escanear_pdfs(tmp, a.escaneados)
         gerar_xmls(tmp_xml)
         alheios = publicar((tmp, pasta_pdfs, os.path.join(a.saida, ".gerados.json")),
                            (tmp_xml, os.path.join(a.saida, PASTA_XML), os.path.join(a.saida, ".gerados-xml.json")))

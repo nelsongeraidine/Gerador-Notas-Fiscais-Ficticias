@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 from datetime import date, datetime, timedelta
 
@@ -11,8 +12,10 @@ import pdfplumber
 import pytest
 import zxingcpp
 from lxml import etree
+from PIL import ImageChops, ImageStat
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import escaner
 import gerar_notas_fiscais as g
 
 
@@ -405,6 +408,75 @@ def test_dashboard(massa, tmp_path):
     assert re.search(r':root:not\(\[data-theme="light"\]\) \{\s+color-scheme: dark', html)
 
 
+# ---------------------------------------------------------------- escaneados
+@pytest.fixture
+def copia(base, tmp_path):
+    """Copia da massa padrao para escanear sem estragar a original."""
+    destino = tmp_path / "scan"
+    shutil.copytree(PASTA["pdfs"], destino)
+    yield destino
+    for r in g.registros:
+        r["escaneado"] = False
+
+
+def test_padrao_escaneia_so_os_scan(copia):
+    g.escanear_pdfs(str(copia))
+    assert {r["arquivo"] for r in g.registros if r["escaneado"]} == {"scan_0043.pdf", "scan_0044.pdf"}
+    assert g.calcular_resumo()["escaneados"] == 2
+    for r in g.registros:
+        with pdfplumber.open(copia / r["arquivo"]) as pdf:
+            for p in pdf.pages:
+                assert bool(p.chars) != r["escaneado"], r["arquivo"]
+                assert len(p.images) == r["escaneado"], r["arquivo"]
+
+
+def test_escaneado_mantem_paginas_tamanho_e_conteudo(copia):
+    for nome in ("NFe_34122_itaoca.pdf", "recibo_gama_extra.pdf"):
+        escaner.escanear(str(copia / nome), nome)
+        with pdfplumber.open(copia / nome) as novo, pdfplumber.open(PASTA["pdfs"] / nome) as velho:
+            assert len(novo.pages) == len(velho.pages)
+            for a, b in zip(novo.pages, velho.pages):
+                assert (round(a.width), round(a.height)) == (round(b.width), round(b.height))
+                assert a.images[0]["srcsize"] == (2481, 3508)   # A4 a 300 dpi
+                # borrando os dois, as paginas continuam parecidas, mas nunca iguais
+                x, y = (p.to_image(resolution=20).original.convert("L") for p in (a, b))
+                assert 1 < ImageStat.Stat(ImageChops.difference(x, y)).mean[0] < 30
+                # papel envelhecido e com ruido: quase nenhum ponto branco puro, ao contrario do original
+                branco = [p.to_image(resolution=72).original.convert("L").histogram()[255] / (595 * 842) for p in (a, b)]
+                assert branco[0] < 0.01 and branco[1] > 0.5
+
+
+def test_boleto_escaneado_ainda_tem_codigo_de_barras_legivel(copia):
+    for r in [r for r in g.registros if r["tipo"] == "BOLETO"]:
+        escaner.escanear(str(copia / r["arquivo"]), r["arquivo"])
+        with pdfplumber.open(copia / r["arquivo"]) as pdf:
+            imagem = pdf.pages[0].to_image(resolution=300).original.convert("L")
+        assert [x.text for x in zxingcpp.read_barcodes(imagem)] == [r["codigo_barras"]], r["arquivo"]
+
+
+@pytest.mark.parametrize("pct,esperado", [(0, 0), (1, 1), (10, 3), (50, 16), (100, 33)])
+def test_porcentagem_de_escaneados(base, monkeypatch, pct, esperado):
+    feitos = []
+    monkeypatch.setattr(g.escaner, "escanear", lambda caminho, semente: feitos.append(os.path.basename(caminho)))
+    try:
+        g.escanear_pdfs("x", pct)
+        assert len(set(feitos)) == len(feitos) == esperado == sum(r["escaneado"] for r in g.registros)
+        assert sum(f.startswith("scan_") for f in feitos) == min(2, esperado)
+    finally:
+        for r in g.registros:
+            r["escaneado"] = False
+
+
+def test_mesma_semente_repete_a_imagem(copia):
+    def imagem(nome, semente):
+        shutil.copy(PASTA["pdfs"] / "scan_0043.pdf", copia / nome)
+        escaner.escanear(str(copia / nome), semente)
+        with pdfplumber.open(copia / nome) as pdf:
+            return pdf.pages[0].images[0]["stream"].rawdata
+    a, b, c = imagem("a.pdf", "1"), imagem("b.pdf", "1"), imagem("c.pdf", "2")
+    assert a == b != c
+
+
 # ---------------------------------------------------------------- publicacao
 @pytest.fixture
 def pastas(tmp_path):
@@ -502,6 +574,7 @@ def test_aumentar_a_quantidade_preserva_os_anteriores(tmp_path):
 @pytest.mark.parametrize("args", [
     ["--data", "31/02/2027"], ["--data", "amanha"], ["--data", "01/01/1990"], ["--seed", "x"],
     ["--quantidade", "9"], ["--quantidade", "5001"], ["--quantidade", "-1"], ["--quantidade", "x"],
+    ["--escaneados", "101"], ["--escaneados", "-5"],
     ["--saida", __file__], ["--saida", ""], ["--qualquer"]])
 def test_argumentos_invalidos_sao_recusados(args, capsys):
     with pytest.raises(SystemExit) as e:

@@ -10,12 +10,12 @@ Ferramentas de automação (agentes de IA, RPA, etc.) costumam prometer "leio su
 
 ## Como usar
 
-**Windows, sem terminal:** duplo clique em `Gerar Notas Fiscais.bat`. Ele confere se o Python está instalado, instala a dependência `reportlab` na primeira vez, gera os PDFs, o dashboard e o gabarito, e abre o dashboard e a pasta de PDFs automaticamente.
+**Windows, sem terminal:** duplo clique em `Gerar Notas Fiscais.bat`. Ele confere se o Python está instalado, instala as dependências na primeira vez, gera os PDFs, o dashboard e o gabarito, e abre o dashboard e a pasta de PDFs automaticamente.
 
 **Linha de comando:**
 
 ```bash
-pip install reportlab
+pip install reportlab pypdfium2
 python gerar_notas_fiscais.py
 ```
 
@@ -28,6 +28,7 @@ Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de 
 | `--data 10/03/2027` | Dia simulado como hoje: define a semana dos documentos e o que está vencido | hoje |
 | `--seed 7` | Muda itens e valores; o mesmo número repete a mesma massa | massa padrão |
 | `--quantidade 200` | Total de documentos, de 10 a 5000, sempre com todas as pegadinhas | 33 |
+| `--escaneados 30` | Porcentagem de PDFs em imagem, sem texto, para testar OCR (0 desliga) | só os `scan_*.pdf` |
 | `--saida C:\testes\massa1` | Pasta que recebe PDFs, XMLs, dashboard e gabarito | pasta do projeto |
 | `--gabarito` | Grava também a resposta esperada | desligado |
 
@@ -60,9 +61,14 @@ Quem for somar os valores "manualmente" (ou automatizar essa soma) precisa lidar
 | Duplicata | `NFe_12045.pdf` / `NFe_12045 (1).pdf` | Mesma NF em dois arquivos — conta uma vez só |
 | Boleto | `boleto_*.pdf` | Cobrança de uma NF já contabilizada — não soma de novo |
 | Nota com 2 páginas | `NFe_34122_itaoca.pdf` | Itens continuam na página seguinte |
+| Documento escaneado | `scan_0043.pdf` e `scan_0044.pdf` | Imagem sem texto: só dá para ler com OCR |
 | Razão social variante | `nf 12134.pdf` | Mesmo CNPJ da Alpha com nome abreviado: é um fornecedor só |
 
 O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Auditoria automática", como conferência.
+
+## Escaneados
+
+Página em imagem de 300 dpi, tons de cinza, com leve inclinação (até 1,6 grau), sombra, sujeira, ruído e compressão JPEG. No gabarito, o campo `escaneado` marca quais são, o que permite medir o acerto do OCR à parte. Cada página escaneada ocupa cerca de 0,6 MB e leva perto de 1 segundo para gerar: use porcentagens altas com cuidado em massas grandes.
 
 ## XML da NF-e
 
@@ -76,7 +82,8 @@ O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Au
 ## Requisitos
 
 - Python 3.9+
-- [`reportlab`](https://pypi.org/project/reportlab/) (única dependência)
+- [`reportlab`](https://pypi.org/project/reportlab/)
+- [`pypdfium2`](https://pypi.org/project/pypdfium2/), só para os escaneados (dispensável com `--escaneados 0`)
 
 ## Testes
 

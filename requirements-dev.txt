@@ -1,4 +1,5 @@
 reportlab
+pypdfium2
 pytest
 pdfplumber
 zxing-cpp
