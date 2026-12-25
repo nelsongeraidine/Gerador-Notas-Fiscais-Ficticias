@@ -13,7 +13,9 @@ Todo o gerador está em um único arquivo: `gerar_notas_fiscais.py`. Os testes f
 ```
 python gerar_notas_fiscais.py
 ```
-Gera (ou regenera do zero) os PDFs em `notas-fiscais/`. `main()` gera tudo em pasta temporária e `publicar()` troca os PDFs; se algum estiver aberto em outro programa, aborta sem alterar nada. Arquivos que não são PDF são preservados.
+Gera (ou regenera do zero) os PDFs em `notas-fiscais/`. `main()` gera tudo em pasta temporária e `publicar()` troca os PDFs; se algum estiver aberto em outro programa, aborta sem alterar nada. `publicar()` só sobrescreve ou apaga o que está em `.gerados.json` (manifesto na pasta de saída): nunca voltar a apagar por extensão, porque `--saida` pode apontar para uma pasta com notas reais.
+
+Parâmetros: `--data`, `--seed`, `--quantidade`, `--saida`, `--gabarito` (ver `--help` e README). Sem `--seed`, a massa padrão de 33 documentos precisa continuar idêntica.
 
 ```
 python gerar_notas_fiscais.py --gabarito
@@ -36,11 +38,11 @@ Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.common.I2of
 
 As datas de emissão/vencimento nos dados de configuração (`danfe_cfg`, `simples_cfg`, `recibo_cfg`, `boleto_cfg`) são strings fixas como `"03/06/2026"`, ancoradas em `ANCORA = date(2026, 6, 29)` (precisa ser uma segunda-feira; nenhuma emissão pode ser posterior a ela). Em toda execução:
 
-1. `SEGUNDA_DESTA_SEMANA` = segunda-feira da semana atual (`date.today()`).
+1. `definir_data(hoje)` calcula `DATA_GRAVACAO` = segunda-feira da semana de `hoje` (`--data` ou `date.today()`).
 2. `SHIFT` = diferença em dias entre essa segunda e `ANCORA`.
 3. A função `d(s)` converte qualquer data string do config somando `SHIFT` dias.
 
-Resultado: os PDFs gerados hoje têm sempre a mesma posição relativa (dias antes/depois da segunda-feira corrente) que tinham quando o roteiro foi desenhado, não importa em que ano o script rode. Para fixar uma data específica em vez de "hoje", edite `DATA_GRAVACAO` (logo abaixo de `ANCORA`). O que está vencido é medido por `DATA_REFERENCIA`: hoje, ou a própria `DATA_GRAVACAO` quando fixada.
+Resultado: os PDFs gerados hoje têm sempre a mesma posição relativa (dias antes/depois da segunda-feira corrente) que tinham quando o roteiro foi desenhado, não importa em que ano o script rode. Para fixar uma data, use `--data`. O que está vencido é medido por `DATA_REFERENCIA`, o próprio dia simulado.
 
 Isso significa que **não dá para editar uma data individual em `danfe_cfg` sem entender o deslocamento** — a data final só existe depois de passar por `d()`/`f()`/`ext()`/`comp()`.
 
@@ -48,7 +50,7 @@ Isso significa que **não dá para editar uma data individual em `danfe_cfg` sem
 
 1. Blocos de configuração (`danfe_cfg`, `simples_cfg`, `recibo_cfg`, `boleto_cfg`) são listas de tuplas com `(nome_arquivo, chave_do_fornecedor, numero_da_nota, ...)`.
 2. `F` (dict) mapeia a chave do fornecedor (`"alpha"`, `"beta"`, etc.) para nome/CNPJ/IE/endereço.
-3. `gerar_tudo()` itera cada bloco de config, gera itens aleatórios determinísticos via `itens(n, seed)` (usa `random.Random(seed)` — o `seed` é o nome do arquivo, então a mesma nota sempre tem os mesmos itens/valores), desenha o PDF com a função de layout correspondente (`danfe`, `simples`, `recibo`, `boleto`) e registra o resultado em `registros` via `add(...)`.
+3. `gerar_tudo(destino, quantidade)` chama `gerar_base()` (os 33 do roteiro, ou os primeiros de `ORDEM_BASE` se a quantidade for menor) e `gerar_extras()` (acima de 33, sorteados). As funções `emitir_*` desenham e registram cada documento. Gera itens aleatórios determinísticos via `itens(n, seed)` (usa `random.Random(_semente(seed))` — o `seed` é o nome do arquivo, combinado com `--seed` se houver, então a mesma nota sempre tem os mesmos itens/valores), desenha o PDF com a função de layout correspondente (`danfe`, `simples`, `recibo`, `boleto`) e registra o resultado em `registros` via `add(...)`.
 4. `calcular_resumo()` concilia `registros` (vencidas, próximos 7 dias, total líquido, líquido por CNPJ). Terminal, gabarito e dashboard usam essa mesma função; não recalcular em outro lugar.
 
 ### Identificadores fiscais

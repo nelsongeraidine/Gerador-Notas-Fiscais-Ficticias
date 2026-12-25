@@ -21,29 +21,76 @@ def dia(s):
     return datetime.strptime(s, "%d/%m/%Y").date()
 
 
-PASTA = {}
+CENARIOS = {
+    "padrao": {},
+    "minima": dict(quantidade=g.QTD_MINIMA),
+    "grande": dict(data=date(2027, 3, 10), seed=7, quantidade=150),
+}
+PASTA, _lidos = {}, {}
 
 
-@pytest.fixture(scope="session")
-def massa(tmp_path_factory):
-    """{arquivo: (registro, [texto por pagina], [palavras por pagina])}"""
-    pasta = PASTA["pdfs"] = tmp_path_factory.mktemp("pdfs")
-    g.gerar_tudo(str(pasta))
-    assert sorted(os.listdir(pasta)) == sorted(r["arquivo"] for r in g.registros)
-    lidos = {}
-    for r in g.registros:
-        with pdfplumber.open(pasta / r["arquivo"]) as pdf:
-            lidos[r["arquivo"]] = (r, [p.extract_text() for p in pdf.pages],
-                                   [p.extract_words() for p in pdf.pages])
-    return lidos
+def configurar(nome):
+    g.SEED = CENARIOS[nome].get("seed")
+    g.definir_data(CENARIOS[nome].get("data", date.today()))
+
+
+def carregar(nome, tmp_path_factory):
+    """Gera e le o cenario uma vez so; depois repoe o estado global do gerador.
+    Devolve {arquivo: (registro, [texto por pagina], [palavras por pagina])}."""
+    configurar(nome)
+    if nome not in _lidos:
+        pasta = tmp_path_factory.mktemp(nome)
+        g.gerar_tudo(str(pasta), CENARIOS[nome].get("quantidade", 33))
+        assert sorted(os.listdir(pasta)) == sorted(r["arquivo"] for r in g.registros)
+        lidos = {}
+        for r in g.registros:
+            with pdfplumber.open(pasta / r["arquivo"]) as pdf:
+                lidos[r["arquivo"]] = (r, [p.extract_text() for p in pdf.pages],
+                                       [p.extract_words() for p in pdf.pages])
+        _lidos[nome] = lidos
+        PASTA[nome] = pasta
+    g.registros[:] = [r for r, _, _ in _lidos[nome].values()]
+    PASTA["pdfs"] = PASTA[nome]
+    return _lidos[nome]
+
+
+@pytest.fixture(autouse=True)
+def estado_limpo():
+    yield
+    configurar("padrao")
+
+
+@pytest.fixture(params=list(CENARIOS))
+def massa(request, tmp_path_factory):
+    return carregar(request.param, tmp_path_factory)
+
+
+@pytest.fixture
+def base(tmp_path_factory):
+    return carregar("padrao", tmp_path_factory)
+
+
+def origem_de(r):
+    """Nota a pagar a que um boleto, duplicata ou devolucao se refere."""
+    return next(x for x in g.registros if x["nf"] == r["refere_se_a"] and x["tipo"] == "NF-e produto")
 
 
 # ---------------------------------------------------------------- PDF x gabarito
-def test_quantidade_por_tipo(massa):
-    tipos = [r["tipo"] for r, _, _ in massa.values()]
+def test_massa_padrao_tem_33_documentos(base):
+    tipos = [r["tipo"] for r, _, _ in base.values()]
     assert {t: tipos.count(t) for t in set(tipos)} == {
         "NF-e produto": 15, "NFS-e servico": 6, "Recibo": 4, "BOLETO": 5,
         "CANCELADA": 1, "DEVOLUCAO": 1, "DUPLICADO": 1}
+
+
+def test_quantidade_pedida_com_todas_as_pegadinhas(massa):
+    assert len(massa) in (33, g.QTD_MINIMA, 150)
+    assert {r["tipo"] for r, _, _ in massa.values()} == set(g.MOTIVO)
+    assert any(r["paginas"] == 2 for r, _, _ in massa.values())
+    cnpjs = {r["fornecedor"]: r["cnpj"] for r, _, _ in massa.values()}
+    assert len(cnpjs) > len(set(cnpjs.values())), "falta a razao social variante"
+    numeros = [(r["cnpj"], r["nf"]) for r, _, _ in massa.values() if r["tipo"] not in ("BOLETO", "DUPLICADO")]
+    assert len(numeros) == len(set(numeros))
 
 
 def test_campos_impressos_conferem(massa):
@@ -64,7 +111,7 @@ LINHA_ITEM = re.compile(r"^([A-Z]{2}-\d{4}) .+ (\d+) ([\d.]+,\d\d) ([\d.]+,\d\d)
 def test_itens_impressos_uma_vez_e_somam_o_total(massa):
     # a cancelada fica de fora: a marca d'agua se mistura ao texto das linhas
     notas = [v for v in massa.values() if v[0]["itens"] and v[0]["tipo"] != "CANCELADA"]
-    assert len(notas) == 17
+    assert len(notas) >= 6
     for r, paginas, _ in notas:
         lidos = [(cod, int(q), num(u), num(t), n)
                  for n, p in enumerate(paginas, 1) for cod, q, u, t in LINHA_ITEM.findall(p)]
@@ -73,8 +120,8 @@ def test_itens_impressos_uma_vez_e_somam_o_total(massa):
         assert round(sum(x[3] for x in lidos), 2) == r["valor_documento"], r["arquivo"]
 
 
-def test_nota_de_duas_paginas_tem_itens_nas_duas(massa):
-    nota = massa["NFe_34122_itaoca.pdf"][0]
+def test_nota_de_duas_paginas_tem_itens_nas_duas(base):
+    nota = base["NFe_34122_itaoca.pdf"][0]
     assert {i["pagina"] for i in nota["itens"]} == {1, 2}
 
 
@@ -95,25 +142,29 @@ def test_cabecalho_alinhado_com_a_coluna(massa):
 
 # ---------------------------------------------------------------- pegadinhas
 def test_devolucao_coerente_com_a_nota_de_origem(massa):
-    dev, paginas, _ = massa["NFe_7755_devolucao.pdf"]
-    orig = massa["NFe_7741_eletropecas.pdf"][0]
-    por_cod = {i["cod"]: i for i in orig["itens"]}
-    assert dev["refere_se_a"] == orig["nf"] and dev["cnpj"] == orig["cnpj"]
-    for i in dev["itens"]:
-        assert i["qtd"] <= por_cod[i["cod"]]["qtd"] and i["unit"] == por_cod[i["cod"]]["unit"]
-    assert "0 - ENTRADA" in paginas[0] and "1 - SAIDA" not in paginas[0]
-    assert dev["valor_no_total"] == -dev["valor_documento"] < 0
+    for dev, paginas, _ in massa.values():
+        if dev["tipo"] != "DEVOLUCAO":
+            continue
+        orig = origem_de(dev)
+        por_cod = {i["cod"]: i for i in orig["itens"]}
+        assert dev["cnpj"] == orig["cnpj"] and dia(dev["emissao"]) >= dia(orig["emissao"])
+        for i in dev["itens"]:
+            assert i["qtd"] <= por_cod[i["cod"]]["qtd"] and i["unit"] == por_cod[i["cod"]]["unit"]
+        assert "0 - ENTRADA" in paginas[0] and "1 - SAIDA" not in paginas[0]
+        assert dev["valor_no_total"] == -dev["valor_documento"] < 0
 
 
 def test_cancelada_duplicada_e_boletos_ficam_fora(massa):
-    nota, paginas = next((r, p) for r, p, _ in massa.values() if r["tipo"] == "CANCELADA")
-    assert nota["valor_documento"] > 0 and "NOTA FISCAL CANCELADA" in paginas[0]
-    assert massa["NFe_12045.pdf"][1] == massa["NFe_12045 (1).pdf"][1]
-    fora = [r for r, _, _ in massa.values() if not r["soma_no_total"]]
-    assert len(fora) == 7 and all(r["valor_no_total"] == 0 for r in fora)
-    for r in fora:
+    for r, paginas, _ in massa.values():
+        assert r["soma_no_total"] == (r["tipo"] not in ("CANCELADA", "DUPLICADO", "BOLETO"))
+        if not r["soma_no_total"]:
+            assert r["valor_no_total"] == 0 < r["valor_documento"]
+        if r["tipo"] == "CANCELADA":
+            assert "NOTA FISCAL CANCELADA" in paginas[0]
+        if r["tipo"] == "DUPLICADO":
+            assert paginas == massa[origem_de(r)["arquivo"]][1]
         if r["tipo"] == "BOLETO":
-            nota = next(x for x in g.registros if x["nf"] == r["refere_se_a"] and x["soma_no_total"])
+            nota = origem_de(r)
             assert (r["valor_documento"], r["vencimento"]) == (nota["valor_documento"], nota["vencimento"])
 
 
@@ -151,7 +202,6 @@ def test_cnpjs_validos_e_na_faixa_sem_cadastro():
 def test_chave_de_acesso_coerente_com_a_nota(massa):
     uf = {"SP": "35", "RJ": "33", "GO": "52", "RS": "43", "MG": "31", "SC": "42"}
     notas = [v for v in massa.values() if v[0]["itens"]]
-    assert len(notas) == 18
     for r, paginas, _ in notas:
         k = re.search(r"(?:\d{4} ){10}\d{4}", paginas[0]).group().replace(" ", "")
         serie = re.search(r"SERIE (\d+)", paginas[0]).group(1)
@@ -160,13 +210,14 @@ def test_chave_de_acesso_coerente_com_a_nota(massa):
         assert k[2:6] == dia(r["emissao"]).strftime("%y%m"), r["arquivo"]
         assert k[6:20] == g.so_digitos(r["cnpj"]) and k[20:22] == "55", r["arquivo"]
         assert (int(k[22:25]), int(k[25:34]), k[34]) == (int(serie), int(r["nf"]), "1"), r["arquivo"]
-    # so a duplicata proposital repete chave
-    assert len({r["chave_acesso"] for r, _, _ in notas}) == 17
+    # so as duplicatas propositais repetem chave
+    copias = sum(r["tipo"] == "DUPLICADO" for r, _, _ in notas)
+    assert len({r["chave_acesso"] for r, _, _ in notas}) == len(notas) - copias
 
 
 def test_boleto_linha_digitavel_e_barras(massa):
     boletos = [v for v in massa.values() if v[0]["tipo"] == "BOLETO"]
-    assert len(boletos) == 5
+    assert boletos
     for r, paginas, _ in boletos:
         linha = re.search(r"\d{5}\.\d{5} \d{5}\.\d{6} \d{5}\.\d{6} \d \d{14}", paginas[0]).group()
         n = g.so_digitos(linha)
@@ -187,9 +238,12 @@ def test_boleto_linha_digitavel_e_barras(massa):
 
 
 # ---------------------------------------------------------------- datas
-def test_ancora_e_semana_comecam_na_segunda():
-    assert g.ANCORA.weekday() == 0
-    assert g.SEGUNDA_DESTA_SEMANA.weekday() == 0
+@pytest.mark.parametrize("dia_simulado", [date(2026, 12, 27), date(2026, 12, 28), date(2027, 1, 1), date(2028, 2, 29)])
+def test_documentos_ancorados_na_segunda_da_semana(dia_simulado):
+    g.definir_data(dia_simulado)
+    assert g.ANCORA.weekday() == g.DATA_GRAVACAO.weekday() == 0
+    assert timedelta(0) <= dia_simulado - g.DATA_GRAVACAO < timedelta(7)
+    assert g.DATA_REFERENCIA == dia_simulado
 
 
 def test_nenhuma_nota_emitida_depois_da_semana_de_referencia(massa):
@@ -202,11 +256,6 @@ def test_nenhuma_nota_emitida_depois_da_semana_de_referencia(massa):
 @pytest.mark.parametrize("dias,esperado", [(-1, "atrasado"), (0, "semana"), (7, "semana"), (8, "futuro")])
 def test_status_nos_limites(dias, esperado):
     assert g._status(dias) == esperado
-
-
-def test_referencia_e_hoje_ou_a_data_fixada():
-    fixada = g.DATA_GRAVACAO != g.SEGUNDA_DESTA_SEMANA
-    assert g.DATA_REFERENCIA == (g.DATA_GRAVACAO if fixada else g.HOJE)
 
 
 def test_vencidas_sao_contadas_pelo_dia_de_referencia(massa, monkeypatch):
@@ -228,7 +277,7 @@ def test_gabarito_gravado(massa, tmp_path):
     por_nota = {(r["cnpj"], r["nf"]): r["valor_documento"] * (-1 if r["tipo"] == "DEVOLUCAO" else 1)
                 for r in regs if r["tipo"] not in ("CANCELADA", "BOLETO")}
     assert res["total_liquido"] == round(sum(por_nota.values()), 2)
-    assert res["documentos_no_total"] == len(por_nota) == 26
+    assert res["documentos_no_total"] == len(por_nota)
     assert res["soma_ingenua"] == round(sum(r["valor_documento"] for r in regs), 2)
     credito = sum(r["valor"] for r in regs if r["tipo"] == "DEVOLUCAO")
     faixas = sum(res[k]["valor"] for k in ("vencidas", "vencem_em_7_dias", "a_vencer"))
@@ -238,14 +287,15 @@ def test_gabarito_gravado(massa, tmp_path):
 
 def test_fornecedor_agrupado_por_cnpj(massa):
     cnpjs = [x["cnpj"] for x in g.liquido_por_fornecedor()]
-    assert len(cnpjs) == len(set(cnpjs)) == 11
+    assert len(cnpjs) == len(set(cnpjs))
+    assert set(cnpjs) == {r["cnpj"] for r, _, _ in massa.values() if r["soma_no_total"]}
 
 
 def test_dashboard(massa, tmp_path):
     with open(g.gerar_dashboard(str(tmp_path / "d.html")), encoding="utf-8") as fp:
         html = fp.read()
     assert f"R$ {g.brl(g.calcular_resumo()['total_liquido'])}" in html
-    assert html.count('class="forn-linha"') == 11
+    assert html.count('class="forn-linha"') == len(g.liquido_por_fornecedor())
     # o body usa as variaveis de cor, entao elas precisam estar em :root
     assert re.search(r":root \{\s+color-scheme: light", html)
     assert re.search(r':root:not\(\[data-theme="light"\]\) \{\s+color-scheme: dark', html)
@@ -263,19 +313,79 @@ def pastas(tmp_path):
     return origem, destino
 
 
-def test_publicar_troca_pdfs_e_preserva_outros_arquivos(pastas):
+def nomes_meus(tmp_path, *nomes):
+    m = tmp_path / "m.json"
+    m.write_text(json.dumps(nomes))
+    return str(m)
+
+
+def test_publicar_troca_so_os_pdfs_do_gerador(pastas, tmp_path):
     origem, destino = pastas
     (destino / "obsoleto.pdf").write_text("x")
+    (destino / "nota real.pdf").write_text("do usuario")
     (destino / "anotacoes.txt").write_text("minhas")
-    g.publicar(str(origem), str(destino))
-    assert sorted(os.listdir(destino)) == ["a.pdf", "anotacoes.txt", "b.pdf"]
+    m = nomes_meus(tmp_path, "a.pdf", "b.pdf", "obsoleto.pdf")
+    assert g.publicar(str(origem), str(destino), m) == ["nota real.pdf"]
+    assert sorted(os.listdir(destino)) == ["a.pdf", "anotacoes.txt", "b.pdf", "nota real.pdf"]
     assert (destino / "a.pdf").read_text() == "novo"
+    assert json.loads(open(m).read()) == ["a.pdf", "b.pdf"]
+
+
+def test_publicar_nao_sobrescreve_pdf_alheio(pastas, tmp_path):
+    origem, destino = pastas
+    with pytest.raises(SystemExit, match="b.pdf"):
+        g.publicar(str(origem), str(destino), nomes_meus(tmp_path, "a.pdf"))
+    assert [(destino / n).read_text() for n in ("a.pdf", "b.pdf")] == ["velho", "velho"]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="trava de arquivo aberto so existe no Windows")
-def test_publicar_com_pdf_aberto_nao_altera_nada(pastas):
+def test_publicar_com_pdf_aberto_nao_altera_nada(pastas, tmp_path):
     origem, destino = pastas
     with open(destino / "b.pdf", "rb"):
         with pytest.raises(SystemExit, match="b.pdf"):
-            g.publicar(str(origem), str(destino))
+            g.publicar(str(origem), str(destino), nomes_meus(tmp_path, "a.pdf", "b.pdf"))
     assert [(destino / n).read_text() for n in ("a.pdf", "b.pdf")] == ["velho", "velho"]
+
+
+# ---------------------------------------------------------------- linha de comando
+def rodar(pasta, *args):
+    g.main(["--saida", str(pasta), "--gabarito", *args])
+    return (json.loads((pasta / "registros.json").read_text(encoding="utf-8")),
+            json.loads((pasta / "registros_resumo.json").read_text(encoding="utf-8")))
+
+
+def test_cli_grava_tudo_na_pasta_de_saida(tmp_path):
+    saida = tmp_path / "nova pasta"
+    regs, res = rodar(saida, "--data", "2027-03-10", "--seed", "7", "--quantidade", "40")
+    assert sorted(os.listdir(saida)) == [".gerados.json", "dashboard.html", "notas-fiscais",
+                                         "registros.json", "registros_resumo.json"]
+    assert len(regs) == len(os.listdir(saida / "notas-fiscais")) == 40
+    assert (res["data_referencia"], res["semana_de"], res["seed"]) == ("10/03/2027", "08/03/2027", 7)
+    # rodar de novo com menos documentos remove os que sobraram
+    regs, _ = rodar(saida, "--quantidade", "12")
+    assert len(regs) == len(os.listdir(saida / "notas-fiscais")) == 12
+
+
+def test_seed_reproduz_e_varia(tmp_path):
+    comum = ("--data", "10/03/2027", "--quantidade", "40")
+    a, b, c, padrao = [rodar(tmp_path / n, *comum, *extra)[0] for n, extra in (
+        ("a", ("--seed", "7")), ("b", ("--seed", "7")), ("c", ("--seed", "8")), ("p", ()))]
+    assert a == b
+    for x, y in ((a, c), (a, padrao)):
+        iguais = [m["arquivo"] for m, n in zip(x, y) if m["valor_documento"] == n["valor_documento"]]
+        assert not iguais
+
+
+def test_aumentar_a_quantidade_preserva_os_anteriores(tmp_path):
+    a, b = [rodar(tmp_path / n, "--data", "10/03/2027", "--quantidade", n)[0] for n in ("40", "60")]
+    assert b[:40] == a
+
+
+@pytest.mark.parametrize("args", [
+    ["--data", "31/02/2027"], ["--data", "amanha"], ["--data", "01/01/1990"], ["--seed", "x"],
+    ["--quantidade", "9"], ["--quantidade", "5001"], ["--quantidade", "-1"], ["--quantidade", "x"],
+    ["--saida", __file__], ["--saida", ""], ["--qualquer"]])
+def test_argumentos_invalidos_sao_recusados(args, capsys):
+    with pytest.raises(SystemExit) as e:
+        g.ler_argumentos(args)
+    assert e.value.code == 2 and "error" in capsys.readouterr().err

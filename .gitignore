@@ -2,6 +2,7 @@ notas-fiscais/
 dashboard.html
 registros.json
 registros_resumo.json
+.gerados.json
 .pytest_cache/
 __pycache__/
 *.pyc

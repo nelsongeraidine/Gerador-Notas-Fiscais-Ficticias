@@ -21,12 +21,28 @@ python gerar_notas_fiscais.py
 
 Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de novo recria os PDFs. Se algum estiver aberto em outro programa, o script avisa qual é e não altera nada.
 
+### Parâmetros
+
+| Parâmetro | Efeito | Padrão |
+|---|---|---|
+| `--data 10/03/2027` | Dia simulado como hoje: define a semana dos documentos e o que está vencido | hoje |
+| `--seed 7` | Muda itens e valores; o mesmo número repete a mesma massa | massa padrão |
+| `--quantidade 200` | Total de documentos, de 10 a 5000, sempre com todas as pegadinhas | 33 |
+| `--saida C:\testes\massa1` | Pasta que recebe `notas-fiscais/`, dashboard e gabarito | pasta do projeto |
+| `--gabarito` | Grava também a resposta esperada | desligado |
+
+```bash
+python gerar_notas_fiscais.py --data 10/03/2027 --seed 7 --quantidade 200 --saida ./massa1 --gabarito
+```
+
+Com a mesma data, seed e quantidade, a massa sai igual. Acima de 33, os documentos extras têm nome neutro (`doc_0034.pdf`), sem entregar a pegadinha. O gerador só substitui ou apaga PDFs que ele mesmo criou (lista em `.gerados.json`).
+
 Com `--gabarito` (o `.bat` já usa), grava também a resposta esperada:
 
 - **`registros.json`**: um registro por documento, com itens, valor impresso (`valor_documento`), se entra na soma (`soma_no_total`, `valor_no_total`), o motivo, a nota a que se refere, a chave de acesso e a linha digitável.
 - **`registros_resumo.json`**: total líquido, soma ingênua (o erro de quem soma tudo), vencidas, a vencer e líquido por CNPJ.
 
-## O que sai
+## O que sai (massa padrão)
 
 - **`notas-fiscais/*.pdf`** — os 33 documentos: 14 DANFEs de produto, 1 com 2 páginas, 1 cancelada, 1 devolução, 1 duplicata proposital; 6 NFS-e de serviço; 4 recibos; 5 boletos com linha digitável e código de barras no padrão FEBRABAN (Interleaved 2 of 5).
 - **Identificadores bem formados**: CNPJ, chave de acesso da NF-e e linha digitável passam em validadores de dígito, mas não têm dono. Os CNPJs usam raiz `99.xxx.xxx`, sem cadastro na consulta pública em 25/12/2026, e o banco `999` não existe, então o boleto não é pagável.
