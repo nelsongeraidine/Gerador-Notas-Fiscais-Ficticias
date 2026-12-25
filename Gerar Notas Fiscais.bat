@@ -32,7 +32,7 @@ if errorlevel 1 (
     echo.
 )
 
-python "%~dp0gerar_notas_fiscais.py"
+python "%~dp0gerar_notas_fiscais.py" --gabarito
 if errorlevel 1 (
     echo.
     echo [ERRO] O script terminou com um erro. Veja a mensagem acima.

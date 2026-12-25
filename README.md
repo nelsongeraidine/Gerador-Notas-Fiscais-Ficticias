@@ -10,7 +10,7 @@ Ferramentas de automação (agentes de IA, RPA, etc.) costumam prometer "leio su
 
 ## Como usar
 
-**Windows, sem terminal:** duplo clique em `Gerar Notas Fiscais.bat`. Ele confere se o Python está instalado, instala a dependência `reportlab` na primeira vez, gera tudo e abre o dashboard e a pasta de PDFs automaticamente.
+**Windows, sem terminal:** duplo clique em `Gerar Notas Fiscais.bat`. Ele confere se o Python está instalado, instala a dependência `reportlab` na primeira vez, gera os PDFs, o dashboard e o gabarito, e abre o dashboard e a pasta de PDFs automaticamente.
 
 **Linha de comando:**
 
@@ -21,7 +21,7 @@ python gerar_notas_fiscais.py
 
 Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de novo recria os PDFs. Se algum estiver aberto em outro programa, o script avisa qual é e não altera nada.
 
-Com `--gabarito`, grava também a resposta esperada:
+Com `--gabarito` (o `.bat` já usa), grava também a resposta esperada:
 
 - **`registros.json`**: um registro por documento, com itens, valor impresso (`valor_documento`), se entra na soma (`soma_no_total`, `valor_no_total`), o motivo, a nota a que se refere, a chave de acesso e a linha digitável.
 - **`registros_resumo.json`**: total líquido, soma ingênua (o erro de quem soma tudo), vencidas, a vencer e líquido por CNPJ.

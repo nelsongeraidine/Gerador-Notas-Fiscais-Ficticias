@@ -26,7 +26,7 @@ python -m pytest
 ```
 Reabre os PDFs com `pdfplumber` e confere contra o gabarito. Rodar depois de qualquer mudança em layout ou dados.
 
-No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` via pip se faltar, roda o script e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
+No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` via pip se faltar, roda o script com `--gabarito` e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
 
 Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.common.I2of5`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
 
