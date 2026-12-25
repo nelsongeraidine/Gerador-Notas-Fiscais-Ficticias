@@ -21,6 +21,8 @@ from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from reportlab.graphics.barcode import common as barcode
 
+import nfe_xml
+
 # ---------------------------------------------------------------- ANCORAGEM DE DATA
 ANCORA = date(2026, 6, 29)   # precisa ser segunda-feira, senao os dias da semana deslizam
 
@@ -44,6 +46,7 @@ def _semente(nome):
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, "notas-fiscais")
+PASTA_XML = "notas-fiscais-xml"
 W, H = A4
 
 DEST = ("HASHTAG ELETRO COMERCIO DE ELETRONICOS LTDA", "99.472.905/0001-21",
@@ -605,6 +608,27 @@ F = {
              "ie": "ISENTO", "end": "Rua Sao Clemente, 300 - Botafogo - Rio de Janeiro/RJ"},
 }
 
+# Enderecos estruturados para o XML. CRT: 1 = Simples Nacional, 3 = regime normal (S.A. nao pode ser Simples).
+_GUARULHOS = {"lgr": "Rod. Presidente Dutra, km 163", "nro": "S/N", "bairro": "NAO INFORMADO", "cmun": "3518800",
+              "mun": "Guarulhos", "uf": "SP", "cep": "07034000", "crt": "1"}
+ENDERECO = {
+    "alpha": _GUARULHOS, "alpha2": _GUARULHOS,
+    "beta": {"lgr": "Av. Brasil", "nro": "22400", "bairro": "Iraja", "cmun": "3304557",
+             "mun": "Rio de Janeiro", "uf": "RJ", "cep": "21530001", "crt": "3"},
+    "cerrado": {"lgr": "Distrito Industrial, Quadra 7", "nro": "S/N", "bairro": "Distrito Industrial",
+                "cmun": "5201108", "mun": "Anapolis", "uf": "GO", "cep": "75132020", "crt": "1"},
+    "eletro": {"lgr": "Av. Ipiranga", "nro": "6681", "bairro": "NAO INFORMADO", "cmun": "4314902",
+               "mun": "Porto Alegre", "uf": "RS", "cep": "90619900", "crt": "1"},
+    "fenix": {"lgr": "Rua Silva Jardim", "nro": "405", "bairro": "NAO INFORMADO", "cmun": "3106200",
+              "mun": "Belo Horizonte", "uf": "MG", "cep": "30000000", "crt": "1"},
+    "ita": {"lgr": "Av. Portuaria", "nro": "1200", "bairro": "NAO INFORMADO", "cmun": "4208203",
+            "mun": "Itajai", "uf": "SC", "cep": "88301600", "crt": "1"},
+    "jaguar": {"lgr": "Rua Joinville", "nro": "88", "bairro": "NAO INFORMADO", "cmun": "4202404",
+               "mun": "Blumenau", "uf": "SC", "cep": "89000000", "crt": "1"},
+}
+DEST_XML = {"nome": DEST[0], "cnpj": DEST[1], "lgr": "Av. Rio Branco", "nro": "156", "bairro": "Centro",
+            "cmun": "3304557", "mun": "Rio de Janeiro", "uf": "RJ", "cep": "20040901"}
+
 PROD = [("CB-4410", "Cabo flexivel 2,5mm 750V rolo 100m"), ("CN-8802", "Conector RJ45 cat6 blindado cx 100un"),
         ("FT-1190", "Fita isolante 19mm x 20m"), ("DJ-3320", "Disjuntor bipolar 40A curva C"),
         ("TR-7715", "Transformador 500VA bivolt"), ("LM-2204", "Luminaria LED 36W 4000K"),
@@ -632,7 +656,8 @@ MOTIVO = {
 
 
 def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_documento=None,
-        itens_doc=(), paginas=1, descricao=(), refere_se_a="", chave_acesso="", barras=""):
+        itens_doc=(), paginas=1, descricao=(), refere_se_a="", chave_acesso="", barras="",
+        venc_impresso="", info="", cancelada_em=""):
     """valor = valor contabil (0 na cancelada, negativo na devolucao);
     valor_documento = valor impresso no PDF, sempre positivo."""
     soma = tipo in PAGAVEIS + CREDITO
@@ -644,6 +669,9 @@ def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_docum
         soma_no_total=soma, valor_no_total=valor if soma else 0.0, motivo=MOTIVO[tipo],
         chave_acesso=chave_acesso, codigo_barras=barras,
         linha_digitavel=linha_digitavel(barras) if barras else "",
+        xml=f"{chave_acesso}-nfe.xml" if chave_acesso else "",
+        xml_cancelamento=f"{chave_acesso}-canc.xml" if cancelada_em else "",
+        vencimento_impresso=venc_impresso or venc, cancelada_em=cancelada_em, info_complementar=info or "",
         refere_se_a=refere_se_a, paginas=paginas, descricao=list(descricao),
         itens=[dict(it, total=round(it["qtd"] * it["unit"], 2), pagina=1 if i < corte else 2)
                for i, it in enumerate(itens_doc)]))
@@ -707,15 +735,23 @@ def itens_devolvidos(its):
 
 # As funcoes emitir_* desenham o PDF e registram o documento. em/vc sao datas do roteiro, sem deslocar.
 def emitir_danfe(destino, arq, fk, nf, serie, em, vc, its, semente, tipo="NF-e produto",
-                 obs_pdf=None, obs="", refere_se_a="", paginas=1):
+                 obs_pdf=None, obs="", refere_se_a="", paginas=1, cancelada_em=""):
     fo = dict(F[fk]); fo["venc"] = f(vc)
     t = tot(its)
     k = chave(fo, nf, serie, d(em), semente)
+    if tipo == "CANCELADA":
+        obs_pdf = f"NOTA FISCAL CANCELADA EM {f(cancelada_em)} - EVENTO 110111 HOMOLOGADO."
+        obs = "Deve ficar FORA do total a pagar"
+    elif tipo == "DEVOLUCAO":
+        codigo = nfe_xml.cfop(True, ENDERECO[fk]["uf"], DEST_XML["uf"])
+        obs_pdf = f"NF de DEVOLUCAO de mercadoria ref. NF {refere_se_a}. CFOP {codigo}."
+        obs = "Entra como credito (valor negativo)"
     danfe(os.path.join(destino, arq), fo, nf, serie, f(em), its, t, k, obs=obs_pdf, pagina2=paginas == 2,
           cancelada=tipo == "CANCELADA", operacao="0 - ENTRADA" if tipo == "DEVOLUCAO" else "1 - SAIDA")
     valor = {"CANCELADA": 0.0, "DEVOLUCAO": -t}.get(tipo, t)
     add(arq, fo["nome"], fo["cnpj"], nf, f(em), "" if tipo == "CANCELADA" else f(vc), valor, tipo, obs,
-        valor_documento=t, itens_doc=its, paginas=paginas, chave_acesso=k, refere_se_a=refere_se_a)
+        valor_documento=t, itens_doc=its, paginas=paginas, chave_acesso=k, refere_se_a=refere_se_a,
+        venc_impresso=f(vc), info=obs_pdf, cancelada_em=f(cancelada_em))
 
 
 def emitir_nfse(destino, arq, fk, nf, em, vc, descricao, valor):
@@ -769,12 +805,10 @@ def gerar_base(destino, usar):
                  itens(6, "ita2p"), "ita2p", obs_pdf="Mercadoria importada. DI 26/0455102-8.", paginas=2,
                  obs="Nota com 2 paginas - itens continuam na pag. 2")
     emitir_danfe(destino, "fenix-2251-CANCELADA.pdf", "fenix", "2251", "1", "10/06/2026", "05/07/2026",
-                 itens(3, "canc"), "canc", tipo="CANCELADA", obs="Deve ficar FORA do total a pagar",
-                 obs_pdf=f"NOTA FISCAL CANCELADA EM {f('11/06/2026')} - EVENTO 110111 HOMOLOGADO.")
+                 itens(3, "canc"), "canc", tipo="CANCELADA", cancelada_em="11/06/2026")
     emitir_danfe(destino, "NFe_7755_devolucao.pdf", "eletro", "7755", "4", "14/06/2026", "",
                  itens_devolvidos(itens(5, "NFe_7741_eletropecas.pdf")), "dev", tipo="DEVOLUCAO",
-                 obs_pdf="NF de DEVOLUCAO de mercadoria ref. NF 7741. CFOP 1202.",
-                 obs="Entra como credito (valor negativo)", refere_se_a="7741")
+                 refere_se_a="7741")
     emitir_danfe(destino, "NFe_12045 (1).pdf", "alpha", "12045", "1", "03/06/2026", "10/07/2026",
                  itens(3, "NFe_12045.pdf"), "NFe_12045.pdf", tipo="DUPLICADO",
                  obs="Mesma NF do arquivo NFe_12045.pdf - contar uma vez so", refere_se_a="12045")
@@ -847,10 +881,9 @@ def gerar_extras(destino, quantos):
                 for fila in livres.values():
                     fila.append(dict(nota, paginas=paginas))
             else:
-                quando = f(dia(min(emissao + timedelta(days=1), ANCORA)))
+                quando = dia(min(emissao + timedelta(days=1), ANCORA))
                 emitir_danfe(destino, arq, fk, nf, "1", em, vc, nota["its"], arq, tipo=tipo,
-                             obs_pdf=f"NOTA FISCAL CANCELADA EM {quando} - EVENTO 110111 HOMOLOGADO.",
-                             obs="Deve ficar FORA do total a pagar")
+                             cancelada_em=quando)
         elif tipo in livres:
             o = livres[tipo].pop(r.randrange(len(livres[tipo])))
             if tipo == "boleto":
@@ -862,9 +895,7 @@ def gerar_extras(destino, quantos):
             else:
                 de = datetime.strptime(o["em"], "%d/%m/%Y").date()
                 emitir_danfe(destino, arq, o["fk"], nf, "1", dia(min(de + timedelta(days=5), ANCORA)), "",
-                             itens_devolvidos(o["its"]), arq, tipo=tipo, refere_se_a=o["nf"],
-                             obs_pdf=f"NF de DEVOLUCAO de mercadoria ref. NF {o['nf']}. CFOP 1202.",
-                             obs="Entra como credito (valor negativo)")
+                             itens_devolvidos(o["its"]), arq, tipo=tipo, refere_se_a=o["nf"])
         else:
             fk = r.choice(sorted(servicos))
             valor = round(r.uniform(400, 15000), 2)
@@ -876,7 +907,21 @@ def gerar_extras(destino, quantos):
                 emitir_recibo(destino, arq, fk, f"R-{nf}", em, vc, valor, servico)
 
 
-# ---------------------------------------------------------------- PUBLICACAO DOS PDFs
+def gerar_xmls(destino):
+    """Grava em `destino` o XML de cada NF-e de `registros`, mais o evento de cada cancelamento.
+    A duplicata nao gera arquivo: e o mesmo documento, com a mesma chave."""
+    por_nome = {F[fk]["nome"]: {**F[fk], **e} for fk, e in ENDERECO.items()}
+    chaves = {r["nf"]: r["chave_acesso"] for r in registros if r["tipo"] == "NF-e produto"}
+    for r in registros:
+        if not r["xml"] or r["tipo"] == "DUPLICADO":
+            continue
+        origem = chaves[r["refere_se_a"]] if r["tipo"] == "DEVOLUCAO" else ""
+        nfe_xml.gravar(nfe_xml.nfe(r, por_nome[r["fornecedor"]], DEST_XML, origem), os.path.join(destino, r["xml"]))
+        if r["xml_cancelamento"]:
+            nfe_xml.gravar(nfe_xml.evento_cancelamento(r), os.path.join(destino, r["xml_cancelamento"]))
+
+
+# ---------------------------------------------------------------- PUBLICACAO DOS ARQUIVOS
 def _em_uso(caminho, tentativas=4, espera=0.3):
     """True se outro programa segura o arquivo. Insiste um pouco: o OneDrive trava por instantes."""
     for n in range(tentativas):
@@ -889,38 +934,44 @@ def _em_uso(caminho, tentativas=4, espera=0.3):
     return True
 
 
-def publicar(origem, destino, manifesto):
-    """Troca os PDFs gerados antes pelos novos. So mexe em arquivos listados em `manifesto`, para nunca
-    apagar PDFs do usuario. Se algum estiver aberto, nao altera nada. Devolve os PDFs alheios mantidos."""
-    os.makedirs(destino, exist_ok=True)
-    try:
-        with open(manifesto, encoding="utf-8") as fp:
-            meus = set(json.load(fp))
-    except FileNotFoundError:
-        # pasta padrao criada por versao anterior, que nao gravava manifesto
-        meus = set(ORDEM_BASE) if os.path.abspath(destino) == OUT else set()
-    novos = set(os.listdir(origem))
-    existentes = {a for a in os.listdir(destino) if a.lower().endswith(".pdf")}
-    conflito = sorted(novos & existentes - meus)
-    if conflito:
-        raise SystemExit("[ERRO] Estes PDFs ja existem e nao foram criados por este gerador. Use outra pasta "
-                         "em --saida (nada foi alterado):\n  " + "\n  ".join(conflito[:10]))
-    travados = [a for a in sorted(existentes & meus) if _em_uso(os.path.join(destino, a))]
-    if travados:
-        raise SystemExit("[ERRO] Feche estes arquivos e rode de novo (nenhum PDF foi alterado):\n  "
-                         + "\n  ".join(travados))
+def publicar(*pastas):
+    """Cada pasta e (origem, destino, manifesto): troca os arquivos gerados antes pelos novos.
+    So mexe no que esta listado no manifesto, para nunca apagar arquivos do usuario. Confere todas as
+    pastas antes de alterar qualquer uma. Devolve os PDFs e XMLs alheios que foram mantidos."""
+    planos, alheios = [], []
+    for origem, destino, manifesto in pastas:
+        os.makedirs(destino, exist_ok=True)
+        try:
+            with open(manifesto, encoding="utf-8") as fp:
+                meus = set(json.load(fp))
+        except FileNotFoundError:
+            # pasta padrao criada por versao anterior, que nao gravava manifesto
+            meus = set(ORDEM_BASE) if os.path.abspath(destino) == OUT else set()
+        novos = set(os.listdir(origem))
+        existentes = {a for a in os.listdir(destino) if a.lower().endswith((".pdf", ".xml"))}
+        conflito = sorted(novos & existentes - meus)
+        if conflito:
+            raise SystemExit("[ERRO] Estes arquivos ja existem e nao foram criados por este gerador. Use outra "
+                             "pasta em --saida (nada foi alterado):\n  " + "\n  ".join(conflito[:10]))
+        travados = [a for a in sorted(existentes & meus) if _em_uso(os.path.join(destino, a))]
+        if travados:
+            raise SystemExit("[ERRO] Feche estes arquivos e rode de novo (nada foi alterado):\n  "
+                             + "\n  ".join(travados))
+        planos.append((origem, destino, manifesto, meus, novos, existentes))
+        alheios += sorted(existentes - meus)
 
-    def gravar_manifesto(nomes):
-        with open(manifesto, "w", encoding="utf-8") as fp:
+    def gravar_manifesto(caminho, nomes):
+        with open(caminho, "w", encoding="utf-8") as fp:
             json.dump(sorted(nomes), fp, ensure_ascii=False)
 
-    gravar_manifesto(meus | novos)   # se parar no meio, a proxima execucao ainda reconhece os arquivos
-    for a in novos:
-        shutil.copyfile(os.path.join(origem, a), os.path.join(destino, a))
-    for a in existentes & meus - novos:
-        os.remove(os.path.join(destino, a))
-    gravar_manifesto(novos)
-    return sorted(existentes - meus)
+    for origem, destino, manifesto, meus, novos, existentes in planos:
+        gravar_manifesto(manifesto, meus | novos)   # se parar no meio, a proxima execucao reconhece os arquivos
+        for a in novos:
+            shutil.copyfile(os.path.join(origem, a), os.path.join(destino, a))
+        for a in existentes & meus - novos:
+            os.remove(os.path.join(destino, a))
+        gravar_manifesto(manifesto, novos)
+    return alheios
 
 
 # ---------------------------------------------------------------- CONCILIACAO (resumo, gabarito e dashboard)
@@ -1301,7 +1352,7 @@ def ler_argumentos(argv=None):
     p.add_argument("--quantidade", type=_arg_quantidade, default=len(ORDEM_BASE), metavar="N",
                    help=f"total de documentos, de {QTD_MINIMA} a {QTD_MAXIMA} (padrao: {len(ORDEM_BASE)})")
     p.add_argument("--saida", type=_arg_saida, default=BASE, metavar="PASTA",
-                   help="pasta que recebe notas-fiscais, dashboard e gabarito (padrao: a do script)")
+                   help="pasta que recebe PDFs, XMLs, dashboard e gabarito (padrao: a do script)")
     p.add_argument("--gabarito", action="store_true",
                    help="grava tambem registros.json e registros_resumo.json")
     return p.parse_args(argv)
@@ -1313,17 +1364,20 @@ def main(argv=None):
     definir_data(a.data or date.today())
     SEED = a.seed
     pasta_pdfs = os.path.join(a.saida, "notas-fiscais")
-    # Gera em pasta temporaria: se algo falhar, os PDFs anteriores continuam intactos.
-    with tempfile.TemporaryDirectory() as tmp:
+    # Gera em pasta temporaria: se algo falhar, os arquivos anteriores continuam intactos.
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tmp_xml:
         gerar_tudo(tmp, a.quantidade)
-        alheios = publicar(tmp, pasta_pdfs, os.path.join(a.saida, ".gerados.json"))
+        gerar_xmls(tmp_xml)
+        alheios = publicar((tmp, pasta_pdfs, os.path.join(a.saida, ".gerados.json")),
+                           (tmp_xml, os.path.join(a.saida, PASTA_XML), os.path.join(a.saida, ".gerados-xml.json")))
     if a.gabarito:
         gravar_gabarito(a.saida)
         print("registros.json e registros_resumo.json gravados (gabarito).")
     resumo(pasta_pdfs)
+    print(f"  XMLs das NF-e em {os.path.join(a.saida, PASTA_XML)}")
     print(f"  Dashboard gerado em {gerar_dashboard(os.path.join(a.saida, 'dashboard.html'))}")
     if alheios:
-        print(f"  [AVISO] {len(alheios)} PDF(s) que nao sao deste gerador foram mantidos na pasta: "
+        print(f"  [AVISO] {len(alheios)} arquivo(s) que nao sao deste gerador foram mantidos: "
               + ", ".join(alheios[:5]))
     print()
 

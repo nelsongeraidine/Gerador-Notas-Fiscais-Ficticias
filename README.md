@@ -28,14 +28,14 @@ Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de 
 | `--data 10/03/2027` | Dia simulado como hoje: define a semana dos documentos e o que está vencido | hoje |
 | `--seed 7` | Muda itens e valores; o mesmo número repete a mesma massa | massa padrão |
 | `--quantidade 200` | Total de documentos, de 10 a 5000, sempre com todas as pegadinhas | 33 |
-| `--saida C:\testes\massa1` | Pasta que recebe `notas-fiscais/`, dashboard e gabarito | pasta do projeto |
+| `--saida C:\testes\massa1` | Pasta que recebe PDFs, XMLs, dashboard e gabarito | pasta do projeto |
 | `--gabarito` | Grava também a resposta esperada | desligado |
 
 ```bash
 python gerar_notas_fiscais.py --data 10/03/2027 --seed 7 --quantidade 200 --saida ./massa1 --gabarito
 ```
 
-Com a mesma data, seed e quantidade, a massa sai igual. Acima de 33, os documentos extras têm nome neutro (`doc_0034.pdf`), sem entregar a pegadinha. O gerador só substitui ou apaga PDFs que ele mesmo criou (lista em `.gerados.json`).
+Com a mesma data, seed e quantidade, a massa sai igual. Acima de 33, os documentos extras têm nome neutro (`doc_0034.pdf`), sem entregar a pegadinha. O gerador só substitui ou apaga arquivos que ele mesmo criou (listas em `.gerados.json` e `.gerados-xml.json`).
 
 Com `--gabarito` (o `.bat` já usa), grava também a resposta esperada:
 
@@ -46,6 +46,7 @@ Com `--gabarito` (o `.bat` já usa), grava também a resposta esperada:
 
 - **`notas-fiscais/*.pdf`** — os 33 documentos: 14 DANFEs de produto, 1 com 2 páginas, 1 cancelada, 1 devolução, 1 duplicata proposital; 6 NFS-e de serviço; 4 recibos; 5 boletos com linha digitável e código de barras no padrão FEBRABAN (Interleaved 2 of 5).
 - **Identificadores bem formados**: CNPJ, chave de acesso da NF-e e linha digitável passam em validadores de dígito, mas não têm dono. Os CNPJs usam raiz `99.xxx.xxx`, sem cadastro na consulta pública em 25/12/2026, e o banco `999` não existe, então o boleto não é pagável.
+- **`notas-fiscais-xml/*.xml`**: o XML de cada NF-e no leiaute 4.00, com nome pela chave (`<chave>-nfe.xml`) e os mesmos dados do PDF. Detalhes em [XML da NF-e](#xml-da-nf-e).
 - **`dashboard.html`** — painel autocontido (não depende dos PDFs para funcionar, pode ser aberto mesmo depois de apagar `notas-fiscais/`) com total líquido a pagar, contas atrasadas vs. vencendo em 7 dias vs. futuras, ranking por fornecedor e uma seção de auditoria automática explicando cada exceção (por que a cancelada não entra na soma, por que a devolução é crédito, etc.).
 
 ## As pegadinhas propositais
@@ -62,6 +63,15 @@ Quem for somar os valores "manualmente" (ou automatizar essa soma) precisa lidar
 | Razão social variante | `nf 12134.pdf` | Mesmo CNPJ da Alpha com nome abreviado: é um fornecedor só |
 
 O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Auditoria automática", como conferência.
+
+## XML da NF-e
+
+- **Só para os DANFEs.** NFS-e, recibo e boleto não geram XML.
+- **Duplicata:** os dois PDFs têm a mesma chave, então existe um XML só.
+- **Cancelada:** a nota não diz que foi cancelada; quem diz é o evento `<chave>-canc.xml`, como na vida real. Quem ler só o `-nfe.xml` vai somar o que não deve.
+- **Devolução:** `finNFe=4` e `refNFe` apontando para a chave da nota de origem.
+- **Não se passa por nota autorizada:** ambiente de homologação, sem assinatura digital e sem protocolo da SEFAZ. Fora isso, segue o schema oficial. Um sistema que exija `nfeProc` ou assinatura vai recusar o arquivo.
+- **Tributos não são modelados:** ICMS sem destaque, sem PIS/COFINS e sem IBS/CBS.
 
 ## Requisitos
 

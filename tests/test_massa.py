@@ -1,4 +1,6 @@
 """Reabre cada PDF gerado e confere o que esta impresso contra o gabarito."""
+import functools
+import importlib.util
 import json
 import os
 import re
@@ -8,6 +10,7 @@ from datetime import date, datetime, timedelta
 import pdfplumber
 import pytest
 import zxingcpp
+from lxml import etree
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import gerar_notas_fiscais as g
@@ -41,6 +44,8 @@ def carregar(nome, tmp_path_factory):
     if nome not in _lidos:
         pasta = tmp_path_factory.mktemp(nome)
         g.gerar_tudo(str(pasta), CENARIOS[nome].get("quantidade", 33))
+        xmls = tmp_path_factory.mktemp(nome + "-xml")
+        g.gerar_xmls(str(xmls))
         assert sorted(os.listdir(pasta)) == sorted(r["arquivo"] for r in g.registros)
         lidos = {}
         for r in g.registros:
@@ -48,9 +53,9 @@ def carregar(nome, tmp_path_factory):
                 lidos[r["arquivo"]] = (r, [p.extract_text() for p in pdf.pages],
                                        [p.extract_words() for p in pdf.pages])
         _lidos[nome] = lidos
-        PASTA[nome] = pasta
+        PASTA[nome] = pasta, xmls
     g.registros[:] = [r for r, _, _ in _lidos[nome].values()]
-    PASTA["pdfs"] = PASTA[nome]
+    PASTA["pdfs"], PASTA["xml"] = PASTA[nome]
     return _lidos[nome]
 
 
@@ -237,6 +242,105 @@ def test_boleto_linha_digitavel_e_barras(massa):
         assert lidos == [barras] == [r["codigo_barras"]], r["arquivo"]
 
 
+# ---------------------------------------------------------------- XML da NF-e
+NFE = {"n": "http://www.portalfiscal.inf.br/nfe"}
+SCHEMAS = os.path.join(os.path.dirname(importlib.util.find_spec("nfelib").origin))
+
+
+@functools.lru_cache
+def schema(*partes):
+    return etree.XMLSchema(etree.parse(os.path.join(SCHEMAS, *partes)))
+
+
+def erros_de_schema(xml, *partes):
+    """Erros no schema oficial, tirando a falta de assinatura, que e proposital."""
+    s = schema(*partes)
+    s.validate(xml)
+    erros = [e.message for e in s.error_log]
+    falta = [e for e in erros if "Missing child element(s)" in e and "Signature" in e]
+    assert len(falta) == 1, "o XML nao pode vir assinado"
+    return [e for e in erros if e not in falta]
+
+
+def ler_xml(massa, r):
+    return etree.parse(os.path.join(PASTA["xml"], r["xml"]))
+
+
+def test_um_xml_por_nota_e_por_cancelamento(massa):
+    regs = [r for r, _, _ in massa.values()]
+    esperados = {r["xml"] for r in regs if r["itens"]} | {r["xml_cancelamento"] for r in regs if r["tipo"] == "CANCELADA"}
+    assert set(os.listdir(PASTA["xml"])) == esperados
+    assert all(not r["xml"] for r in regs if not r["itens"])
+
+
+def test_xml_segue_o_schema_oficial(massa):
+    for r, _, _ in massa.values():
+        if r["itens"]:
+            xml = ler_xml(massa, r)
+            assert erros_de_schema(xml, "nfe", "schemas", "v4_0", "nfe_v4.00.xsd") == [], r["arquivo"]
+        if r["xml_cancelamento"]:
+            xml = etree.parse(os.path.join(PASTA["xml"], r["xml_cancelamento"]))
+            assert erros_de_schema(xml, "nfe_evento_cancel", "schemas", "v1_0", "eventoCancNFe_v1.00.xsd") == []
+
+
+def test_xml_bate_com_o_pdf(massa):
+    for r, paginas, _ in massa.values():
+        if not r["itens"]:
+            continue
+        x, texto = ler_xml(massa, r), "\n".join(paginas)
+
+        def v(caminho):
+            return x.findtext("n:infNFe/" + "/".join("n:" + c for c in caminho.split("/")), namespaces=NFE)
+
+        k = re.search(r"(?:\d{4} ){10}\d{4}", texto).group().replace(" ", "")
+        ide = "".join((v("ide/cUF"), v("ide/dhEmi")[2:4], v("ide/dhEmi")[5:7], v("emit/CNPJ"), v("ide/mod"),
+                       v("ide/serie").zfill(3), v("ide/nNF").zfill(9), v("ide/tpEmis"), v("ide/cNF"), v("ide/cDV")))
+        assert x.find("n:infNFe", NFE).get("Id") == "NFe" + k and ide == k, r["arquivo"]
+        assert v("emit/xNome") in texto and v("dest/xNome") in texto
+        assert v("emit/enderEmit/UF") in re.findall(r"/([A-Z]{2})\b", paginas[0])[:1]
+        assert g.so_digitos(g.DEST[1]) == v("dest/CNPJ")
+        assert date.fromisoformat(v("ide/dhEmi")[:10]).strftime("DATA DE EMISSAO: %d/%m/%Y") in texto
+        impressos = [(c, int(q), num(u), num(t)) for c, q, u, t in LINHA_ITEM.findall(texto)]
+        itens = [(p.findtext("n:cProd", namespaces=NFE), *(float(p.findtext("n:" + c, namespaces=NFE))
+                  for c in ("qCom", "vUnCom", "vProd"))) for p in x.iterfind(".//n:prod", NFE)]
+        if r["tipo"] != "CANCELADA":   # marca d'agua atrapalha a leitura das linhas
+            assert itens == impressos, r["arquivo"]
+        assert round(sum(i[3] for i in itens), 2) == float(v("total/ICMSTot/vNF"))
+        assert f"R$ {g.brl(float(v('total/ICMSTot/vNF')))}" in texto
+        if r["tipo"] == "DEVOLUCAO":
+            assert v("cobr/dup/dVenc") is None and v("pag/detPag/vPag") == "0.00"
+        else:
+            assert date.fromisoformat(v("cobr/dup/dVenc")).strftime("VENCIMENTO: %d/%m/%Y") in texto
+            assert v("cobr/dup/vDup") == v("total/ICMSTot/vNF") == v("pag/detPag/vPag")
+
+
+def test_xml_nao_se_passa_por_nota_autorizada(massa):
+    for nome in os.listdir(PASTA["xml"]):
+        x = etree.parse(os.path.join(PASTA["xml"], nome))
+        assert x.findtext(".//n:tpAmb", namespaces=NFE) == "2"
+        assert not [e for e in x.iter() if etree.QName(e).localname in ("Signature", "protNFe", "infProt")]
+        if nome.endswith("-nfe.xml"):
+            assert "sem valor fiscal" in x.findtext(".//n:infCpl", namespaces=NFE)
+
+
+def test_xml_da_devolucao_e_do_cancelamento(massa):
+    for r, paginas, _ in massa.values():
+        if r["tipo"] == "DEVOLUCAO":
+            x = ler_xml(massa, r)
+            assert x.findtext(".//n:refNFe", namespaces=NFE) == origem_de(r)["chave_acesso"]
+            assert (x.findtext(".//n:tpNF", namespaces=NFE), x.findtext(".//n:finNFe", namespaces=NFE)) == ("0", "4")
+            interna = x.findtext(".//n:enderEmit/n:UF", namespaces=NFE) == "RJ"
+            cfops = {e.text for e in x.iterfind(".//n:CFOP", NFE)}
+            assert cfops == {"1202" if interna else "2202"} and f"CFOP {min(cfops)}" in paginas[0]
+        elif r["tipo"] == "CANCELADA":
+            # como na vida real: a nota nao diz que foi cancelada, so o evento diz
+            assert "CANCELAD" not in etree.tostring(ler_xml(massa, r)).decode().upper()
+            ev = etree.parse(os.path.join(PASTA["xml"], r["xml_cancelamento"]))
+            assert ev.findtext(".//n:chNFe", namespaces=NFE) == r["chave_acesso"]
+            quando = date.fromisoformat(ev.findtext(".//n:dhEvento", namespaces=NFE)[:10])
+            assert f"CANCELADA EM {quando:%d/%m/%Y}" in paginas[0]
+
+
 # ---------------------------------------------------------------- datas
 @pytest.mark.parametrize("dia_simulado", [date(2026, 12, 27), date(2026, 12, 28), date(2027, 1, 1), date(2028, 2, 29)])
 def test_documentos_ancorados_na_segunda_da_semana(dia_simulado):
@@ -325,7 +429,7 @@ def test_publicar_troca_so_os_pdfs_do_gerador(pastas, tmp_path):
     (destino / "nota real.pdf").write_text("do usuario")
     (destino / "anotacoes.txt").write_text("minhas")
     m = nomes_meus(tmp_path, "a.pdf", "b.pdf", "obsoleto.pdf")
-    assert g.publicar(str(origem), str(destino), m) == ["nota real.pdf"]
+    assert g.publicar((str(origem), str(destino), m)) == ["nota real.pdf"]
     assert sorted(os.listdir(destino)) == ["a.pdf", "anotacoes.txt", "b.pdf", "nota real.pdf"]
     assert (destino / "a.pdf").read_text() == "novo"
     assert json.loads(open(m).read()) == ["a.pdf", "b.pdf"]
@@ -334,7 +438,7 @@ def test_publicar_troca_so_os_pdfs_do_gerador(pastas, tmp_path):
 def test_publicar_nao_sobrescreve_pdf_alheio(pastas, tmp_path):
     origem, destino = pastas
     with pytest.raises(SystemExit, match="b.pdf"):
-        g.publicar(str(origem), str(destino), nomes_meus(tmp_path, "a.pdf"))
+        g.publicar((str(origem), str(destino), nomes_meus(tmp_path, "a.pdf")))
     assert [(destino / n).read_text() for n in ("a.pdf", "b.pdf")] == ["velho", "velho"]
 
 
@@ -343,7 +447,19 @@ def test_publicar_com_pdf_aberto_nao_altera_nada(pastas, tmp_path):
     origem, destino = pastas
     with open(destino / "b.pdf", "rb"):
         with pytest.raises(SystemExit, match="b.pdf"):
-            g.publicar(str(origem), str(destino), nomes_meus(tmp_path, "a.pdf", "b.pdf"))
+            g.publicar((str(origem), str(destino), nomes_meus(tmp_path, "a.pdf", "b.pdf")))
+    assert [(destino / n).read_text() for n in ("a.pdf", "b.pdf")] == ["velho", "velho"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="trava de arquivo aberto so existe no Windows")
+def test_problema_na_segunda_pasta_nao_altera_a_primeira(pastas, tmp_path):
+    origem, destino = pastas
+    outra = tmp_path / "xml"
+    outra.mkdir()
+    (outra / "a.pdf").write_text("velho")
+    m = nomes_meus(tmp_path, "a.pdf", "b.pdf")
+    with open(outra / "a.pdf", "rb"), pytest.raises(SystemExit):
+        g.publicar((str(origem), str(destino), m), (str(origem), str(outra), m))
     assert [(destino / n).read_text() for n in ("a.pdf", "b.pdf")] == ["velho", "velho"]
 
 
@@ -357,13 +473,15 @@ def rodar(pasta, *args):
 def test_cli_grava_tudo_na_pasta_de_saida(tmp_path):
     saida = tmp_path / "nova pasta"
     regs, res = rodar(saida, "--data", "2027-03-10", "--seed", "7", "--quantidade", "40")
-    assert sorted(os.listdir(saida)) == [".gerados.json", "dashboard.html", "notas-fiscais",
+    assert sorted(os.listdir(saida)) == [".gerados-xml.json", ".gerados.json", "dashboard.html", "notas-fiscais",
+                                         "notas-fiscais-xml",
                                          "registros.json", "registros_resumo.json"]
     assert len(regs) == len(os.listdir(saida / "notas-fiscais")) == 40
     assert (res["data_referencia"], res["semana_de"], res["seed"]) == ("10/03/2027", "08/03/2027", 7)
     # rodar de novo com menos documentos remove os que sobraram
     regs, _ = rodar(saida, "--quantidade", "12")
     assert len(regs) == len(os.listdir(saida / "notas-fiscais")) == 12
+    assert len(os.listdir(saida / "notas-fiscais-xml")) == len({r["xml"] for r in regs} - {""}) + 1   # + cancelamento
 
 
 def test_seed_reproduz_e_varia(tmp_path):

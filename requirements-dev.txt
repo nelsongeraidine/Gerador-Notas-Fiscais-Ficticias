@@ -2,3 +2,5 @@ reportlab
 pytest
 pdfplumber
 zxing-cpp
+lxml
+nfelib

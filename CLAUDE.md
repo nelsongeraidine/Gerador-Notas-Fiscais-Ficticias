@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Gerador de notas fiscais fictícias em PDF (DANFE, NFS-e Simples Nacional, recibo, boleto) para uso como massa de dados de teste. Não é uma aplicação real de emissão fiscal — os documentos têm rodapé "Documento fictício... sem valor fiscal" e não têm validade jurídica.
 
-Todo o gerador está em um único arquivo: `gerar_notas_fiscais.py`. Os testes ficam em `tests/test_massa.py`; não há lint nem build.
+O gerador está em `gerar_notas_fiscais.py`; o XML da NF-e, em `nfe_xml.py`. Os testes ficam em `tests/test_massa.py`; não há lint nem build.
 
 ## Comandos
 
@@ -58,6 +58,16 @@ Isso significa que **não dá para editar uma data individual em `danfe_cfg` sem
 CNPJ, chave de acesso e linha digitável têm dígitos verificadores corretos e são coerentes com o documento (UF, mês de emissão, CNPJ, série e número na chave; vencimento e valor no boleto). As funções ficam no bloco "IDENTIFICADORES FISCAIS".
 
 **Não usar CNPJ nem banco reais.** Completar o DV das raízes inventadas originais caía em cadastros de verdade (empresas e pessoas). Fornecedor novo: raiz `99.xxx.xxx`, conferir que não existe em consulta pública, e incluir a UF em `UF_IBGE` se for nova. O banco `999` (inexistente) impede que o boleto seja pagável. A IE continua fictícia, sem validação de dígito.
+
+### XML da NF-e (`nfe_xml.py`)
+
+`gerar_xmls()` lê `registros` e grava `notas-fiscais-xml/<chave>-nfe.xml`, mais `<chave>-canc.xml` para a cancelada. Regras:
+
+- Dados saem de `registros`, nunca recalculados: PDF e XML não podem divergir.
+- `tpAmb=2`, sem `Signature` e sem `protNFe`, de propósito. Não fabricar assinatura nem autorização. Os testes validam no schema oficial (pacote `nfelib`) e aceitam só a falta da assinatura.
+- A ordem das chaves dos `dict` em `_no()` é a ordem do schema.
+- Fornecedor novo que emite NF-e precisa de entrada em `ENDERECO` (código IBGE e CRT); produto novo, em `NCM`.
+- Tributos não são modelados (CSOSN 102 ou CST 41; sem IBS/CBS, que é obrigatório em notas reais: regime normal desde 03/08/2026, Simples a partir de 01/01/2027).
 
 ### Casos especiais propositalmente embutidos nos dados
 
