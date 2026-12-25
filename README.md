@@ -23,12 +23,13 @@ Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de 
 
 Com `--gabarito`, grava também a resposta esperada:
 
-- **`registros.json`**: um registro por documento, com itens, valor impresso (`valor_documento`), se entra na soma (`soma_no_total`, `valor_no_total`), o motivo e a nota a que se refere.
+- **`registros.json`**: um registro por documento, com itens, valor impresso (`valor_documento`), se entra na soma (`soma_no_total`, `valor_no_total`), o motivo, a nota a que se refere, a chave de acesso e a linha digitável.
 - **`registros_resumo.json`**: total líquido, soma ingênua (o erro de quem soma tudo), vencidas, a vencer e líquido por CNPJ.
 
 ## O que sai
 
-- **`notas-fiscais/*.pdf`** — os 33 documentos: 14 DANFEs de produto, 1 com 2 páginas, 1 cancelada, 1 devolução, 1 duplicata proposital; 6 NFS-e de serviço; 4 recibos; 5 boletos com código de barras Code128 real.
+- **`notas-fiscais/*.pdf`** — os 33 documentos: 14 DANFEs de produto, 1 com 2 páginas, 1 cancelada, 1 devolução, 1 duplicata proposital; 6 NFS-e de serviço; 4 recibos; 5 boletos com linha digitável e código de barras no padrão FEBRABAN (Interleaved 2 of 5).
+- **Identificadores bem formados**: CNPJ, chave de acesso da NF-e e linha digitável passam em validadores de dígito, mas não têm dono. Os CNPJs usam raiz `99.xxx.xxx`, sem cadastro na consulta pública em 25/12/2026, e o banco `999` não existe, então o boleto não é pagável.
 - **`dashboard.html`** — painel autocontido (não depende dos PDFs para funcionar, pode ser aberto mesmo depois de apagar `notas-fiscais/`) com total líquido a pagar, contas atrasadas vs. vencendo em 7 dias vs. futuras, ranking por fornecedor e uma seção de auditoria automática explicando cada exceção (por que a cancelada não entra na soma, por que a devolução é crédito, etc.).
 
 ## As pegadinhas propositais

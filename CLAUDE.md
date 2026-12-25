@@ -28,7 +28,7 @@ Reabre os PDFs com `pdfplumber` e confere contra o gabarito. Rodar depois de qua
 
 No Windows, `Gerar Notas Fiscais.bat` faz duplo-clique → checa se `python` está no PATH, instala `reportlab` via pip se faltar, roda o script e abre `dashboard.html` + `notas-fiscais/` (Explorer) ao final.
 
-Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.code128`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
+Dependência única: `reportlab` (inclui `reportlab.graphics.barcode.common.I2of5`, usado para o código de barras do boleto). O dashboard não tem dependências externas (CSS/HTML puro, sem CDN).
 
 ## Arquitetura
 
@@ -50,6 +50,12 @@ Isso significa que **não dá para editar uma data individual em `danfe_cfg` sem
 2. `F` (dict) mapeia a chave do fornecedor (`"alpha"`, `"beta"`, etc.) para nome/CNPJ/IE/endereço.
 3. `gerar_tudo()` itera cada bloco de config, gera itens aleatórios determinísticos via `itens(n, seed)` (usa `random.Random(seed)` — o `seed` é o nome do arquivo, então a mesma nota sempre tem os mesmos itens/valores), desenha o PDF com a função de layout correspondente (`danfe`, `simples`, `recibo`, `boleto`) e registra o resultado em `registros` via `add(...)`.
 4. `calcular_resumo()` concilia `registros` (vencidas, próximos 7 dias, total líquido, líquido por CNPJ). Terminal, gabarito e dashboard usam essa mesma função; não recalcular em outro lugar.
+
+### Identificadores fiscais
+
+CNPJ, chave de acesso e linha digitável têm dígitos verificadores corretos e são coerentes com o documento (UF, mês de emissão, CNPJ, série e número na chave; vencimento e valor no boleto). As funções ficam no bloco "IDENTIFICADORES FISCAIS".
+
+**Não usar CNPJ nem banco reais.** Completar o DV das raízes inventadas originais caía em cadastros de verdade (empresas e pessoas). Fornecedor novo: raiz `99.xxx.xxx`, conferir que não existe em consulta pública, e incluir a UF em `UF_IBGE` se for nova. O banco `999` (inexistente) impede que o boleto seja pagável. A IE continua fictícia, sem validação de dígito.
 
 ### Casos especiais propositalmente embutidos nos dados
 

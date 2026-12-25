@@ -5,21 +5,21 @@ Aula "Como automatizar tarefas com o Claude"
 
 Mesma logica de dados e mesmas pegadinhas do preparar_exercicio.py original,
 com layout de PDF redesenhado: paleta de cor, logotipo simulado, tabelas com
-zebra striping, codigo de barras real (Code128) no boleto e selo de
+zebra striping, codigo de barras I2of5 (padrao FEBRABAN) no boleto e selo de
 "documento ficticio" em rodape.
 
 Uso:
     python gerar_notas_fiscais.py
 ou, no Windows, duplo clique em "Gerar Notas Fiscais.bat".
 """
-import os, sys, random, json, shutil, tempfile, time, html as html_lib
+import os, re, sys, random, json, shutil, tempfile, time, html as html_lib
 from datetime import date, timedelta, datetime
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
-from reportlab.graphics.barcode import code128
+from reportlab.graphics.barcode import common as barcode
 
 # ---------------------------------------------------------------- ANCORAGEM DE DATA
 ANCORA = date(2026, 6, 29)   # precisa ser segunda-feira, senao os dias da semana deslizam
@@ -35,7 +35,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, "notas-fiscais")
 W, H = A4
 
-DEST = ("HASHTAG ELETRO COMERCIO DE ELETRONICOS LTDA", "18.472.905/0001-63",
+DEST = ("HASHTAG ELETRO COMERCIO DE ELETRONICOS LTDA", "99.472.905/0001-21",
         "Av. Rio Branco, 156 - Sala 1204 - Centro - Rio de Janeiro/RJ - CEP 20040-901")
 
 MES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho",
@@ -79,6 +79,73 @@ def comp(s):
     m = x.month - 1 or 12
     y = x.year if x.month > 1 else x.year - 1
     return f"{MES[m - 1]}/{y}"
+
+
+# ---------------------------------------------------------------- IDENTIFICADORES FISCAIS
+# Bem formados (passam em validador), mas sem dono: os CNPJs usam raiz 99.xxx.xxx, sem cadastro na
+# consulta publica em 25/12/2026, e o banco 999 nao existe. NAO troque por raiz ou banco real:
+# completar o digito de um CNPJ inventado costuma cair em empresa ou pessoa de verdade.
+BANCO = "999"
+UF_IBGE = {"SP": "35", "RJ": "33", "GO": "52", "RS": "43", "MG": "31", "SC": "42"}
+
+
+def so_digitos(s):
+    return "".join(ch for ch in s if ch.isdigit())
+
+
+def _soma_mod11(digitos):
+    """Resto por 11 da soma com pesos 2 a 9, da direita para a esquerda."""
+    return sum(int(x) * (2 + i % 8) for i, x in enumerate(reversed(digitos))) % 11
+
+
+def dv_chave(base43):
+    """DV da chave de acesso (MOC 7.0, item 2.2.6.2). A mesma regra vale para cada DV do CNPJ."""
+    r = _soma_mod11(base43)
+    return str(0 if r < 2 else 11 - r)
+
+
+def dv_barras(base43):
+    """DV geral do codigo de barras do boleto: 0, 10 e 11 viram 1."""
+    r = 11 - _soma_mod11(base43)
+    return str(1 if r in (0, 10, 11) else r)
+
+
+def dv_mod10(campo):
+    """DV de cada um dos 3 primeiros campos da linha digitavel."""
+    soma = 0
+    for i, x in enumerate(reversed(campo)):
+        p = int(x) * (2 - i % 2)
+        soma += p // 10 + p % 10
+    return str(-soma % 10)
+
+
+def fator_vencimento(venc):
+    """Dias desde 07/10/1997; depois de 9999 (21/02/2025) recomeca em 1000."""
+    dias = (venc - date(1997, 10, 7)).days
+    return dias if dias < 1000 else (dias - 1000) % 9000 + 1000
+
+
+def chave(forn, nf, serie, emissao, seed):
+    """Chave de acesso da NF-e (44 digitos, sem espacos). emissao = data ja deslocada."""
+    uf = UF_IBGE[re.search(r"/([A-Z]{2})\b", forn["end"]).group(1)]
+    cnf = random.Random(seed).randint(10_000_000, 99_999_999)
+    base = (f"{uf}{emissao:%y%m}{so_digitos(forn['cnpj'])}55{int(serie):03d}{int(nf):09d}"
+            f"1{cnf}")   # 1 = emissao normal
+    return base + dv_chave(base)
+
+
+def codigo_barras(venc, total, docnum):
+    """44 digitos: banco, moeda, DV, fator, valor e campo livre (agencia, conta, documento, carteira)."""
+    livre = "0001" + "00012345" + so_digitos(docnum).zfill(10) + "001"
+    inicio, fim = f"{BANCO}9", f"{fator_vencimento(venc):04d}{centavos(total):010d}{livre}"
+    return inicio + dv_barras(inicio + fim) + fim
+
+
+def linha_digitavel(barras):
+    livre = barras[19:]
+    a, b, c = barras[:4] + livre[:5], livre[5:15], livre[15:]
+    a, b, c = (x + dv_mod10(x) for x in (a, b, c))
+    return f"{a[:5]}.{a[5:]} {b[:5]}.{b[5:]} {c[:5]}.{c[5:]} {barras[4]} {barras[5:19]}"
 
 
 def iniciais(nome):
@@ -182,7 +249,7 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     c.drawString(20 * mm, y - 4 * mm, "CHAVE DE ACESSO")
     c.setFont("Courier-Bold", 8)
     c.setFillColor(colors.black)
-    c.drawString(20 * mm, y - 8.5 * mm, chave)
+    c.drawString(20 * mm, y - 8.5 * mm, " ".join(chave[i:i + 4] for i in range(0, 44, 4)))
     y -= 13 * mm
     c.setStrokeColor(GRAY_LINE)
     c.line(15 * mm, y, W - 15 * mm, y)
@@ -409,7 +476,7 @@ def recibo(path, forn, nf, emissao_ext, total, servico, venc):
 
 
 # ---------------------------------------------------------------- LAYOUT 4: Boleto (com codigo de barras real)
-def boleto(path, forn, nf, venc, total, docnum):
+def boleto(path, forn, nf, venc, total, docnum, barras):
     c = canvas.Canvas(path, pagesize=A4)
     faixa_topo(c, H - 8 * mm)
 
@@ -417,16 +484,14 @@ def boleto(path, forn, nf, venc, total, docnum):
     logotipo(c, 15 * mm, y - 9 * mm, forn["nome"], tamanho=11 * mm)
     c.setFont("Helvetica-Bold", 11)
     c.setFillColor(NAVY)
-    c.drawString(29 * mm, y - 3 * mm, "BANCO COOPERATIVO 756")
+    c.drawString(29 * mm, y - 3 * mm, f"BANCO FICTICIO {BANCO}")
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRAY_TXT)
     c.drawString(29 * mm, y - 8 * mm, "Ficha de Compensacao")
 
-    linha_digitavel = ("75691.11104 00001.234567 89012.345678 1 98760000"
-                        f"{centavos(total):08d}")
     c.setFont("Helvetica-Bold", 9)
     c.setFillColor(colors.black)
-    c.drawRightString(W - 15 * mm, y - 5 * mm, linha_digitavel)
+    c.drawRightString(W - 15 * mm, y - 5 * mm, linha_digitavel(barras))
 
     y -= 12 * mm
     c.setStrokeColor(NAVY)
@@ -492,8 +557,9 @@ def boleto(path, forn, nf, venc, total, docnum):
     c.setFillColor(GRAY_TXT)
     c.drawString(15 * mm, 28 * mm, "Autenticacao mecanica")
 
-    barcode_valor = f"{centavos(total):010d}{docnum.replace('-', '').zfill(9)}"[:34]
-    bc = code128.Code128(barcode_valor, barHeight=13 * mm, barWidth=0.42)
+    # 44 digitos em I2of5 com ratio 3 ocupam 405 modulos; a norma pede 103 mm x 13 mm
+    bc = barcode.I2of5(barras, barWidth=103 * mm / 405, ratio=3, barHeight=13 * mm,
+                       checksum=0, bearers=0, quiet=0)
     bc.drawOn(c, 15 * mm, 14 * mm)
 
     rodape_disclaimer(c, 1)
@@ -502,29 +568,29 @@ def boleto(path, forn, nf, venc, total, docnum):
 
 # ---------------------------------------------------------------- DADOS (fornecedores, itens, roteiro)
 F = {
- "alpha":   {"nome": "ALPHA DISTRIBUIDORA DE COMPONENTES LTDA", "cnpj": "04.331.208/0001-45",
+ "alpha":   {"nome": "ALPHA DISTRIBUIDORA DE COMPONENTES LTDA", "cnpj": "99.331.208/0001-50",
              "ie": "86.412.339", "end": "Rod. Presidente Dutra, km 163 - Guarulhos/SP - CEP 07034-000"},
- "alpha2":  {"nome": "ALPHA DISTRIB. COMPONENTES LTDA - ME", "cnpj": "04.331.208/0001-45",
+ "alpha2":  {"nome": "ALPHA DISTRIB. COMPONENTES LTDA - ME", "cnpj": "99.331.208/0001-50",
              "ie": "86.412.339", "end": "Rod. Pres. Dutra, km 163 - Guarulhos/SP"},
- "beta":    {"nome": "BETA LOGISTICA E TRANSPORTES S.A.", "cnpj": "27.905.114/0001-02",
+ "beta":    {"nome": "BETA LOGISTICA E TRANSPORTES S.A.", "cnpj": "99.905.114/0001-48",
              "ie": "77.201.884", "end": "Av. Brasil, 22400 - Iraja - Rio de Janeiro/RJ - CEP 21530-001"},
- "cerrado": {"nome": "CERRADO EMBALAGENS INDUSTRIA LTDA", "cnpj": "12.660.473/0001-88",
+ "cerrado": {"nome": "CERRADO EMBALAGENS INDUSTRIA LTDA", "cnpj": "99.660.473/0001-82",
              "ie": "55.309.117", "end": "Distrito Industrial, Quadra 7 - Anapolis/GO - CEP 75132-020"},
- "delta":   {"nome": "DELTA SOLUCOES EM TI LTDA", "cnpj": "31.208.665/0001-19",
+ "delta":   {"nome": "DELTA SOLUCOES EM TI LTDA", "cnpj": "99.208.665/0001-52",
              "ie": "ISENTO", "end": "Rua da Assembleia, 10 - Sala 3301 - Rio de Janeiro/RJ"},
- "eletro":  {"nome": "ELETROPECAS SUL COMERCIO LTDA", "cnpj": "09.774.520/0001-31",
+ "eletro":  {"nome": "ELETROPECAS SUL COMERCIO LTDA", "cnpj": "99.774.520/0001-19",
              "ie": "243/0091772", "end": "Av. Ipiranga, 6681 - Porto Alegre/RS - CEP 90619-900"},
- "fenix":   {"nome": "FENIX MATERIAIS ELETRICOS EIRELI", "cnpj": "22.117.903/0001-70",
+ "fenix":   {"nome": "FENIX MATERIAIS ELETRICOS EIRELI", "cnpj": "99.117.903/0001-14",
              "ie": "33.918.220", "end": "Rua Silva Jardim, 405 - Belo Horizonte/MG"},
- "gama":    {"nome": "GAMA SERVICOS CONTABEIS LTDA", "cnpj": "17.442.089/0001-06",
+ "gama":    {"nome": "GAMA SERVICOS CONTABEIS LTDA", "cnpj": "99.442.089/0001-03",
              "ie": "ISENTO", "end": "Rua Voluntarios da Patria, 190 - Botafogo - Rio de Janeiro/RJ"},
- "horizon": {"nome": "HORIZONTE MARKETING DIGITAL ME", "cnpj": "38.550.712/0001-94",
+ "horizon": {"nome": "HORIZONTE MARKETING DIGITAL ME", "cnpj": "99.550.712/0001-41",
              "ie": "ISENTO", "end": "Rua Visconde de Piraja, 550 - Ipanema - Rio de Janeiro/RJ"},
- "ita":     {"nome": "ITAOCA IMPORTACAO E EXPORTACAO LTDA", "cnpj": "05.983.226/0001-57",
+ "ita":     {"nome": "ITAOCA IMPORTACAO E EXPORTACAO LTDA", "cnpj": "99.983.226/0001-17",
              "ie": "41.775.083", "end": "Av. Portuaria, 1200 - Itajai/SC - CEP 88301-600"},
- "jaguar":  {"nome": "JAGUAR FERRAMENTAS INDUSTRIAIS LTDA", "cnpj": "29.006.441/0001-28",
+ "jaguar":  {"nome": "JAGUAR FERRAMENTAS INDUSTRIAIS LTDA", "cnpj": "99.006.441/0001-68",
              "ie": "90.334.507", "end": "Rua Joinville, 88 - Blumenau/SC"},
- "kappa":   {"nome": "KAPPA LIMPEZA E CONSERVACAO LTDA", "cnpj": "14.877.360/0001-49",
+ "kappa":   {"nome": "KAPPA LIMPEZA E CONSERVACAO LTDA", "cnpj": "99.877.360/0001-33",
              "ie": "ISENTO", "end": "Rua Sao Clemente, 300 - Botafogo - Rio de Janeiro/RJ"},
 }
 
@@ -555,7 +621,7 @@ MOTIVO = {
 
 
 def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_documento=None,
-        itens_doc=(), paginas=1, descricao=(), refere_se_a=""):
+        itens_doc=(), paginas=1, descricao=(), refere_se_a="", chave_acesso="", barras=""):
     """valor = valor contabil (0 na cancelada, negativo na devolucao);
     valor_documento = valor impresso no PDF, sempre positivo."""
     soma = tipo in PAGAVEIS + CREDITO
@@ -565,6 +631,8 @@ def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_docum
         emissao=emissao, vencimento=venc, valor=valor, tipo=tipo, obs=obs,
         valor_documento=abs(valor) if valor_documento is None else valor_documento,
         soma_no_total=soma, valor_no_total=valor if soma else 0.0, motivo=MOTIVO[tipo],
+        chave_acesso=chave_acesso, codigo_barras=barras,
+        linha_digitavel=linha_digitavel(barras) if barras else "",
         refere_se_a=refere_se_a, paginas=paginas, descricao=list(descricao),
         itens=[dict(it, total=round(it["qtd"] * it["unit"], 2), pagina=1 if i < corte else 2)
                for i, it in enumerate(itens_doc)]))
@@ -580,11 +648,6 @@ def itens(n, seed):
 
 def tot(its):
     return round(sum(i["qtd"] * i["unit"] for i in its), 2)
-
-
-def chave(seed):
-    r = random.Random(seed)
-    return " ".join("".join(str(r.randint(0, 9)) for _ in range(4)) for _ in range(11))
 
 
 def gerar_tudo(destino):
@@ -610,37 +673,42 @@ def gerar_tudo(destino):
     for arq, fk, nf, serie, em, vc, n in danfe_cfg:
         fo = dict(F[fk]); fo["venc"] = f(vc)
         its = itens(n, arq); t = tot(its)
-        danfe(os.path.join(destino, arq), fo, nf, serie, f(em), its, t, chave(arq))
-        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), t, "NF-e produto", itens_doc=its)
+        k = chave(fo, nf, serie, d(em), arq)
+        danfe(os.path.join(destino, arq), fo, nf, serie, f(em), its, t, k)
+        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), t, "NF-e produto", itens_doc=its, chave_acesso=k)
 
     fo = dict(F["ita"]); fo["venc"] = f("28/07/2026")
     its = itens(6, "ita2p"); t = tot(its)
-    danfe(os.path.join(destino, "NFe_34122_itaoca.pdf"), fo, "34122", "1", f("28/06/2026"), its, t, chave("ita2p"),
+    k = chave(F["ita"], "34122", "1", d("28/06/2026"), "ita2p")
+    danfe(os.path.join(destino, "NFe_34122_itaoca.pdf"), fo, "34122", "1", f("28/06/2026"), its, t, k,
           obs="Mercadoria importada. DI 26/0455102-8.", pagina2=True)
     add("NFe_34122_itaoca.pdf", F["ita"]["nome"], F["ita"]["cnpj"], "34122", f("28/06/2026"), f("28/07/2026"), t,
-        "NF-e produto", "Nota com 2 paginas - itens continuam na pag. 2", itens_doc=its, paginas=2)
+        "NF-e produto", "Nota com 2 paginas - itens continuam na pag. 2", itens_doc=its, paginas=2, chave_acesso=k)
 
     fo = dict(F["fenix"]); fo["venc"] = f("05/07/2026")
     its = itens(3, "canc"); t = tot(its)
-    danfe(os.path.join(destino, "fenix-2251-CANCELADA.pdf"), fo, "2251", "1", f("10/06/2026"), its, t, chave("canc"),
+    k = chave(F["fenix"], "2251", "1", d("10/06/2026"), "canc")
+    danfe(os.path.join(destino, "fenix-2251-CANCELADA.pdf"), fo, "2251", "1", f("10/06/2026"), its, t, k,
           obs=f"NOTA FISCAL CANCELADA EM {f('11/06/2026')} - EVENTO 110111 HOMOLOGADO.", cancelada=True)
     add("fenix-2251-CANCELADA.pdf", F["fenix"]["nome"], F["fenix"]["cnpj"], "2251", f("10/06/2026"), "", 0.0,
-        "CANCELADA", "Deve ficar FORA do total a pagar", valor_documento=t, itens_doc=its)
+        "CANCELADA", "Deve ficar FORA do total a pagar", valor_documento=t, itens_doc=its, chave_acesso=k)
 
     fo = dict(F["eletro"]); fo["venc"] = ""
     # devolucao parcial: metade da quantidade de 2 itens que existem na NF 7741
     its = [dict(it, qtd=max(1, it["qtd"] // 2)) for it in itens(5, "NFe_7741_eletropecas.pdf")[:2]]
     t = tot(its)
-    danfe(os.path.join(destino, "NFe_7755_devolucao.pdf"), fo, "7755", "4", f("14/06/2026"), its, t, chave("dev"),
+    k = chave(F["eletro"], "7755", "4", d("14/06/2026"), "dev")
+    danfe(os.path.join(destino, "NFe_7755_devolucao.pdf"), fo, "7755", "4", f("14/06/2026"), its, t, k,
           obs="NF de DEVOLUCAO de mercadoria ref. NF 7741. CFOP 1202.", operacao="0 - ENTRADA")
     add("NFe_7755_devolucao.pdf", F["eletro"]["nome"], F["eletro"]["cnpj"], "7755", f("14/06/2026"), "", -t,
-        "DEVOLUCAO", "Entra como credito (valor negativo)", itens_doc=its, refere_se_a="7741")
+        "DEVOLUCAO", "Entra como credito (valor negativo)", itens_doc=its, refere_se_a="7741", chave_acesso=k)
 
     fo = dict(F["alpha"]); fo["venc"] = f("10/07/2026")
     its = itens(3, "NFe_12045.pdf"); t = tot(its)
-    danfe(os.path.join(destino, "NFe_12045 (1).pdf"), fo, "12045", "1", f("03/06/2026"), its, t, chave("NFe_12045.pdf"))
+    k = chave(F["alpha"], "12045", "1", d("03/06/2026"), "NFe_12045.pdf")
+    danfe(os.path.join(destino, "NFe_12045 (1).pdf"), fo, "12045", "1", f("03/06/2026"), its, t, k)
     add("NFe_12045 (1).pdf", F["alpha"]["nome"], F["alpha"]["cnpj"], "12045", f("03/06/2026"), f("10/07/2026"), t,
-        "DUPLICADO", "Mesma NF do arquivo NFe_12045.pdf - contar uma vez so", itens_doc=its, refere_se_a="12045")
+        "DUPLICADO", "Mesma NF do arquivo NFe_12045.pdf - contar uma vez so", itens_doc=its, refere_se_a="12045", chave_acesso=k)
 
     simples_cfg = [
         ("delta_nfse_1104.pdf", "delta", "1104", "08/06/2026", "08/07/2026", "delta_a", 4850.00),
@@ -691,9 +759,10 @@ def gerar_tudo(destino):
     ]
     for arq, fk, nf, vc, doc in boleto_cfg:
         ref = next(r for r in registros if r["nf"] == nf and r["tipo"] == "NF-e produto")
-        boleto(os.path.join(destino, arq), F[fk], nf, f(vc), ref["valor"], doc)
+        barras = codigo_barras(d(vc), ref["valor"], doc)
+        boleto(os.path.join(destino, arq), F[fk], nf, f(vc), ref["valor"], doc, barras)
         add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, "", f(vc), ref["valor"], "BOLETO",
-            f"Cobranca da NF {nf} - NAO somar de novo", refere_se_a=nf)
+            f"Cobranca da NF {nf} - NAO somar de novo", refere_se_a=nf, barras=barras)
 
 
 # ---------------------------------------------------------------- PUBLICACAO DOS PDFs
