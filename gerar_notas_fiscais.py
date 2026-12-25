@@ -12,7 +12,7 @@ Uso:
     python gerar_notas_fiscais.py
 ou, no Windows, duplo clique em "Gerar Notas Fiscais.bat".
 """
-import os, sys, random, json, html as html_lib
+import os, sys, random, json, shutil, tempfile, time, html as html_lib
 from datetime import date, timedelta, datetime
 
 from reportlab.lib.pagesizes import A4
@@ -22,15 +22,17 @@ from reportlab.pdfgen import canvas
 from reportlab.graphics.barcode import code128
 
 # ---------------------------------------------------------------- ANCORAGEM DE DATA
-ANCORA = date(2026, 6, 27)
+ANCORA = date(2026, 6, 29)   # precisa ser segunda-feira, senao os dias da semana deslizam
 HOJE = date.today()
 SEGUNDA_DESTA_SEMANA = HOJE - timedelta(days=HOJE.weekday())
 DATA_GRAVACAO = SEGUNDA_DESTA_SEMANA   # troque por date(aaaa, m, d) para fixar
 SHIFT = (DATA_GRAVACAO - ANCORA).days
+# Dia usado para dizer o que esta vencido: hoje, ou a propria DATA_GRAVACAO se ela for fixada.
+DATA_REFERENCIA = HOJE if DATA_GRAVACAO == SEGUNDA_DESTA_SEMANA else DATA_GRAVACAO
 
 random.seed(42)
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notas-fiscais")
-os.makedirs(OUT, exist_ok=True)
+BASE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(BASE, "notas-fiscais")
 W, H = A4
 
 DEST = ("HASHTAG ELETRO COMERCIO DE ELETRONICOS LTDA", "18.472.905/0001-63",
@@ -51,6 +53,11 @@ RED_STAMP = colors.HexColor("#C0392B")
 def brl(v):
     s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return s
+
+
+def centavos(v):
+    """Valor em centavos. int(v * 100) perderia 1 centavo em casos como 34983.95."""
+    return round(v * 100)
 
 
 def d(s):
@@ -108,8 +115,41 @@ def faixa_topo(c, y, altura=6 * mm):
 
 
 # ---------------------------------------------------------------- LAYOUT 1: DANFE
+ITENS_PAGINA2 = 2   # quantos itens vao para a pagina 2 quando pagina2=True
+
+
+def tabela_itens(c, y, itens):
+    """Desenha cabecalho e linhas dos itens; devolve o y logo abaixo da ultima linha."""
+    x_cod, x_desc = 20 * mm, 38 * mm                         # alinhadas a esquerda
+    x_qtd, x_unit, x_total = 125 * mm, 158 * mm, W - 20 * mm  # alinhadas a direita
+    c.setFillColor(NAVY)
+    c.rect(15 * mm, y - 1 * mm, W - 30 * mm, 5.5 * mm, stroke=0, fill=1)
+    c.setFont("Helvetica-Bold", 6.5)
+    c.setFillColor(colors.white)
+    c.drawString(x_cod, y + 0.8 * mm, "CODIGO")
+    c.drawString(x_desc, y + 0.8 * mm, "DESCRICAO")
+    c.drawRightString(x_qtd, y + 0.8 * mm, "QTD")
+    c.drawRightString(x_unit, y + 0.8 * mm, "UNIT")
+    c.drawRightString(x_total, y + 0.8 * mm, "TOTAL")
+    y -= 6.5 * mm
+
+    c.setFont("Helvetica", 7)
+    for i, it in enumerate(itens):
+        if i % 2 == 1:
+            c.setFillColor(ROW_ALT)
+            c.rect(15 * mm, y - 1.3 * mm, W - 30 * mm, 5 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.black)
+        c.drawString(x_cod, y, it["cod"])
+        c.drawString(x_desc, y, it["desc"][:52])
+        c.drawRightString(x_qtd, y, str(it["qtd"]))
+        c.drawRightString(x_unit, y, brl(it["unit"]))
+        c.drawRightString(x_total, y, brl(it["qtd"] * it["unit"]))
+        y -= 5 * mm
+    return y
+
+
 def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
-          pagina2=False, cancelada=False):
+          pagina2=False, cancelada=False, operacao="1 - SAIDA"):
     c = canvas.Canvas(path, pagesize=A4)
     faixa_topo(c, H - 8 * mm)
     c.setStrokeColor(GRAY_LINE)
@@ -130,7 +170,7 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
     c.drawRightString(W - 20 * mm, y - 1 * mm, f"N. {nf}  -  SERIE {serie}")
     c.setFont("Helvetica", 7)
     c.setFillColor(GRAY_TXT)
-    c.drawRightString(W - 20 * mm, y - 6 * mm, "1 - SAIDA")
+    c.drawRightString(W - 20 * mm, y - 6 * mm, operacao)
 
     y -= 15 * mm
     c.setStrokeColor(GRAY_LINE)
@@ -181,26 +221,12 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
 
     bloco("DADOS DOS PRODUTOS / SERVICOS", y)
     y -= 12 * mm
-    cols = [20 * mm, 38 * mm, 110 * mm, 128 * mm, 150 * mm, 175 * mm]
-    c.setFillColor(NAVY)
-    c.rect(15 * mm, y - 1 * mm, W - 30 * mm, 5.5 * mm, stroke=0, fill=1)
-    c.setFont("Helvetica-Bold", 6.5)
-    c.setFillColor(colors.white)
-    for lbl, x in zip(["CODIGO", "DESCRICAO", "QTD", "UNIT", "TOTAL"], cols):
-        c.drawString(x, y + 0.8 * mm, lbl)
-    y -= 6.5 * mm
-
-    c.setFont("Helvetica", 7)
-    for i, it in enumerate(itens):
-        if i % 2 == 1:
-            c.setFillColor(ROW_ALT)
-            c.rect(15 * mm, y - 1.3 * mm, W - 30 * mm, 5 * mm, stroke=0, fill=1)
-        c.setFillColor(colors.black)
-        c.drawString(cols[0], y, it["cod"])
-        c.drawString(cols[1], y, it["desc"][:52])
-        c.drawRightString(cols[3] - 3 * mm, y, str(it["qtd"]))
-        c.drawRightString(cols[4] + 8 * mm, y, brl(it["unit"]))
-        c.drawRightString(W - 20 * mm, y, brl(it["qtd"] * it["unit"]))
+    itens_p1, itens_p2 = (itens[:-ITENS_PAGINA2], itens[-ITENS_PAGINA2:]) if pagina2 else (itens, [])
+    y = tabela_itens(c, y, itens_p1)
+    if itens_p2:
+        c.setFont("Helvetica-Oblique", 7)
+        c.setFillColor(GRAY_TXT)
+        c.drawString(38 * mm, y, "Continua na pagina 2")
         y -= 5 * mm
 
     y -= 3 * mm
@@ -244,11 +270,7 @@ def danfe(path, forn, nf, serie, emissao, itens, total, chave, obs=None,
         c.drawString(20 * mm, H - 29 * mm, f"Nota Fiscal n. {nf} - {forn['nome']}")
         c.setFillColor(colors.black)
         c.drawString(20 * mm, H - 37 * mm, "Continuacao dos itens:")
-        yy = H - 45 * mm
-        c.setFont("Helvetica", 7.5)
-        for it in itens[-2:]:
-            c.drawString(20 * mm, yy, f"{it['cod']}  {it['desc']}  {it['qtd']} x {brl(it['unit'])}")
-            yy -= 5 * mm
+        yy = tabela_itens(c, H - 45 * mm, itens_p2)
         c.setFont("Helvetica-Bold", 9)
         c.setFillColor(NAVY)
         c.drawRightString(W - 20 * mm, yy - 8 * mm, f"TOTAL GERAL: R$ {brl(total)}")
@@ -401,7 +423,7 @@ def boleto(path, forn, nf, venc, total, docnum):
     c.drawString(29 * mm, y - 8 * mm, "Ficha de Compensacao")
 
     linha_digitavel = ("75691.11104 00001.234567 89012.345678 1 98760000"
-                        f"{int(total * 100):08d}")
+                        f"{centavos(total):08d}")
     c.setFont("Helvetica-Bold", 9)
     c.setFillColor(colors.black)
     c.drawRightString(W - 15 * mm, y - 5 * mm, linha_digitavel)
@@ -470,7 +492,7 @@ def boleto(path, forn, nf, venc, total, docnum):
     c.setFillColor(GRAY_TXT)
     c.drawString(15 * mm, 28 * mm, "Autenticacao mecanica")
 
-    barcode_valor = f"{int(total * 100):010d}{docnum.replace('-', '').zfill(9)}"[:34]
+    barcode_valor = f"{centavos(total):010d}{docnum.replace('-', '').zfill(9)}"[:34]
     bc = code128.Code128(barcode_valor, barHeight=13 * mm, barWidth=0.42)
     bc.drawOn(c, 15 * mm, 14 * mm)
 
@@ -517,9 +539,35 @@ PROD = [("CB-4410", "Cabo flexivel 2,5mm 750V rolo 100m"), ("CN-8802", "Conector
 registros = []
 
 
-def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs=""):
-    registros.append(dict(arquivo=arquivo, fornecedor=forn, cnpj=cnpj, nf=nf,
-                           emissao=emissao, vencimento=venc, valor=valor, tipo=tipo, obs=obs))
+PAGAVEIS = ("NF-e produto", "NFS-e servico", "Recibo")
+CREDITO = ("DEVOLUCAO",)
+EXCLUIDOS = ("CANCELADA", "DUPLICADO", "BOLETO")
+
+MOTIVO = {
+    "NF-e produto": "Nota a pagar",
+    "NFS-e servico": "Nota de servico a pagar",
+    "Recibo": "Recibo a pagar",
+    "DEVOLUCAO": "Credito: abate do total",
+    "CANCELADA": "Nota cancelada: nao ha o que pagar",
+    "DUPLICADO": "Copia de nota ja contada",
+    "BOLETO": "Cobranca de nota ja contada",
+}
+
+
+def add(arquivo, forn, cnpj, nf, emissao, venc, valor, tipo, obs="", valor_documento=None,
+        itens_doc=(), paginas=1, descricao=(), refere_se_a=""):
+    """valor = valor contabil (0 na cancelada, negativo na devolucao);
+    valor_documento = valor impresso no PDF, sempre positivo."""
+    soma = tipo in PAGAVEIS + CREDITO
+    corte = len(itens_doc) - ITENS_PAGINA2 if paginas == 2 else len(itens_doc)
+    registros.append(dict(
+        arquivo=arquivo, fornecedor=forn, cnpj=cnpj, nf=nf,
+        emissao=emissao, vencimento=venc, valor=valor, tipo=tipo, obs=obs,
+        valor_documento=abs(valor) if valor_documento is None else valor_documento,
+        soma_no_total=soma, valor_no_total=valor if soma else 0.0, motivo=MOTIVO[tipo],
+        refere_se_a=refere_se_a, paginas=paginas, descricao=list(descricao),
+        itens=[dict(it, total=round(it["qtd"] * it["unit"], 2), pagina=1 if i < corte else 2)
+               for i, it in enumerate(itens_doc)]))
 
 
 def itens(n, seed):
@@ -539,9 +587,9 @@ def chave(seed):
     return " ".join("".join(str(r.randint(0, 9)) for _ in range(4)) for _ in range(11))
 
 
-def gerar_tudo():
-    for a in os.listdir(OUT):
-        os.remove(os.path.join(OUT, a))
+def gerar_tudo(destino):
+    """Desenha todos os PDFs em `destino` e preenche `registros`."""
+    registros.clear()
 
     danfe_cfg = [
         ("NFe_12045.pdf", "alpha", "12045", "1", "03/06/2026", "10/07/2026", 3),
@@ -562,39 +610,41 @@ def gerar_tudo():
     for arq, fk, nf, serie, em, vc, n in danfe_cfg:
         fo = dict(F[fk]); fo["venc"] = f(vc)
         its = itens(n, arq); t = tot(its)
-        danfe(os.path.join(OUT, arq), fo, nf, serie, f(em), its, t, chave(arq))
-        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), t, "NF-e produto")
+        danfe(os.path.join(destino, arq), fo, nf, serie, f(em), its, t, chave(arq))
+        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), t, "NF-e produto", itens_doc=its)
 
     fo = dict(F["ita"]); fo["venc"] = f("28/07/2026")
     its = itens(6, "ita2p"); t = tot(its)
-    danfe(os.path.join(OUT, "NFe_34122_itaoca.pdf"), fo, "34122", "1", f("28/06/2026"), its, t, chave("ita2p"),
+    danfe(os.path.join(destino, "NFe_34122_itaoca.pdf"), fo, "34122", "1", f("28/06/2026"), its, t, chave("ita2p"),
           obs="Mercadoria importada. DI 26/0455102-8.", pagina2=True)
     add("NFe_34122_itaoca.pdf", F["ita"]["nome"], F["ita"]["cnpj"], "34122", f("28/06/2026"), f("28/07/2026"), t,
-        "NF-e produto", "Nota com 2 paginas - itens continuam na pag. 2")
+        "NF-e produto", "Nota com 2 paginas - itens continuam na pag. 2", itens_doc=its, paginas=2)
 
     fo = dict(F["fenix"]); fo["venc"] = f("05/07/2026")
     its = itens(3, "canc"); t = tot(its)
-    danfe(os.path.join(OUT, "fenix-2251-CANCELADA.pdf"), fo, "2251", "1", f("10/06/2026"), its, t, chave("canc"),
+    danfe(os.path.join(destino, "fenix-2251-CANCELADA.pdf"), fo, "2251", "1", f("10/06/2026"), its, t, chave("canc"),
           obs=f"NOTA FISCAL CANCELADA EM {f('11/06/2026')} - EVENTO 110111 HOMOLOGADO.", cancelada=True)
     add("fenix-2251-CANCELADA.pdf", F["fenix"]["nome"], F["fenix"]["cnpj"], "2251", f("10/06/2026"), "", 0.0,
-        "CANCELADA", "Deve ficar FORA do total a pagar")
+        "CANCELADA", "Deve ficar FORA do total a pagar", valor_documento=t, itens_doc=its)
 
     fo = dict(F["eletro"]); fo["venc"] = ""
-    its = itens(2, "dev"); t = tot(its)
-    danfe(os.path.join(OUT, "NFe_7755_devolucao.pdf"), fo, "7755", "4", f("14/06/2026"), its, t, chave("dev"),
-          obs="NF de DEVOLUCAO de mercadoria ref. NF 7741. CFOP 1202.")
+    # devolucao parcial: metade da quantidade de 2 itens que existem na NF 7741
+    its = [dict(it, qtd=max(1, it["qtd"] // 2)) for it in itens(5, "NFe_7741_eletropecas.pdf")[:2]]
+    t = tot(its)
+    danfe(os.path.join(destino, "NFe_7755_devolucao.pdf"), fo, "7755", "4", f("14/06/2026"), its, t, chave("dev"),
+          obs="NF de DEVOLUCAO de mercadoria ref. NF 7741. CFOP 1202.", operacao="0 - ENTRADA")
     add("NFe_7755_devolucao.pdf", F["eletro"]["nome"], F["eletro"]["cnpj"], "7755", f("14/06/2026"), "", -t,
-        "DEVOLUCAO", "Entra como credito (valor negativo)")
+        "DEVOLUCAO", "Entra como credito (valor negativo)", itens_doc=its, refere_se_a="7741")
 
     fo = dict(F["alpha"]); fo["venc"] = f("10/07/2026")
     its = itens(3, "NFe_12045.pdf"); t = tot(its)
-    danfe(os.path.join(OUT, "NFe_12045 (1).pdf"), fo, "12045", "1", f("03/06/2026"), its, t, chave("NFe_12045.pdf"))
+    danfe(os.path.join(destino, "NFe_12045 (1).pdf"), fo, "12045", "1", f("03/06/2026"), its, t, chave("NFe_12045.pdf"))
     add("NFe_12045 (1).pdf", F["alpha"]["nome"], F["alpha"]["cnpj"], "12045", f("03/06/2026"), f("10/07/2026"), t,
-        "DUPLICADO", "Mesma NF do arquivo NFe_12045.pdf - contar uma vez so")
+        "DUPLICADO", "Mesma NF do arquivo NFe_12045.pdf - contar uma vez so", itens_doc=its, refere_se_a="12045")
 
     simples_cfg = [
         ("delta_nfse_1104.pdf", "delta", "1104", "08/06/2026", "08/07/2026", "delta_a", 4850.00),
-        ("delta_nfse_1131.pdf", "delta", "1131", "30/06/2026", "30/07/2026", "delta_b", 4850.00),
+        ("delta_nfse_1131.pdf", "delta", "1131", "29/06/2026", "29/07/2026", "delta_b", 4850.00),
         ("nfse_gama_contabil_0620.pdf", "gama", "2206", "05/06/2026", "10/07/2026", "gama", 3200.00),
         ("horizonte_nfse_558.pdf", "horizon", "558", "18/06/2026", "18/07/2026", "horiz_a", 7400.00),
         ("horizonte_nfse_566.pdf", "horizon", "566", "29/06/2026", "29/07/2026", "horiz_b", 12000.00),
@@ -615,8 +665,8 @@ def gerar_tudo():
                               "Fornecimento de materiais de higiene"],
     }
     for arq, fk, nf, em, vc, dk, val in simples_cfg:
-        simples(os.path.join(OUT, arq), F[fk], nf, f(em), descs[dk](em), val, f(vc))
-        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), val, "NFS-e servico")
+        simples(os.path.join(destino, arq), F[fk], nf, f(em), descs[dk](em), val, f(vc))
+        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), val, "NFS-e servico", descricao=descs[dk](em))
 
     recibo_cfg = [
         ("recibo_kappa_junho.pdf", "kappa", "R-0451", "12/06/2026", "27/06/2026", 1450.00,
@@ -629,8 +679,8 @@ def gerar_tudo():
          "consultoria avulsa de posicionamento de marca - 2 sessoes"),
     ]
     for arq, fk, nf, em, vc, val, serv in recibo_cfg:
-        recibo(os.path.join(OUT, arq), F[fk], nf, ext(em), val, serv, f(vc))
-        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), val, "Recibo", "Data por extenso no documento")
+        recibo(os.path.join(destino, arq), F[fk], nf, ext(em), val, serv, f(vc))
+        add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, f(em), f(vc), val, "Recibo", "Data por extenso no documento", descricao=[serv])
 
     boleto_cfg = [
         ("boleto_alpha_12045.pdf", "alpha", "12045", "10/07/2026", "000012045-3"),
@@ -641,49 +691,113 @@ def gerar_tudo():
     ]
     for arq, fk, nf, vc, doc in boleto_cfg:
         ref = next(r for r in registros if r["nf"] == nf and r["tipo"] == "NF-e produto")
-        boleto(os.path.join(OUT, arq), F[fk], nf, f(vc), ref["valor"], doc)
+        boleto(os.path.join(destino, arq), F[fk], nf, f(vc), ref["valor"], doc)
         add(arq, F[fk]["nome"], F[fk]["cnpj"], nf, "", f(vc), ref["valor"], "BOLETO",
-            f"Cobranca da NF {nf} - NAO somar de novo")
-
-    if "--gabarito" in sys.argv:
-        json.dump(registros, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "registros.json"), "w"),
-                   ensure_ascii=False, indent=1)
-        print("registros.json gravado (gabarito).")
+            f"Cobranca da NF {nf} - NAO somar de novo", refere_se_a=nf)
 
 
-def resumo():
-    T = DATA_GRAVACAO
-    vs = [(datetime.strptime(r["vencimento"], "%d/%m/%Y").date(), r["valor"], r["fornecedor"])
-          for r in registros if r["vencimento"] and r["tipo"] in ("NF-e produto", "NFS-e servico", "Recibo")]
-    sem = [x for x in vs if 0 <= (x[0] - T).days <= 7]
-    venc = [x for x in vs if x[0] < T]
-
-    print()
-    print("=" * 68)
-    print(f"  Pronto: {len(os.listdir(OUT))} notas fiscais criadas em")
-    print(f"  {OUT}")
-    print(f"  Datadas para a semana de {T.strftime('%d/%m/%Y')} (segunda-feira).")
-    print("=" * 68)
-    print()
-    print(f"  Vencem nos proximos 7 dias .... {len(sem)} contas   R$ {sum(x[1] for x in sem):,.2f}")
-    print(f"  Ja vencidas .................. {len(venc)} contas   R$ {sum(x[1] for x in venc):,.2f}")
-    print()
+# ---------------------------------------------------------------- PUBLICACAO DOS PDFs
+def _em_uso(caminho, tentativas=4, espera=0.3):
+    """True se outro programa segura o arquivo. Insiste um pouco: o OneDrive trava por instantes."""
+    for n in range(tentativas):
+        try:
+            os.rename(caminho, caminho)
+            return False
+        except OSError:
+            if n < tentativas - 1:
+                time.sleep(espera)
+    return True
 
 
-# ---------------------------------------------------------------- DASHBOARD (contas a pagar)
-PAGAVEIS = ("NF-e produto", "NFS-e servico", "Recibo")
-CREDITO = ("DEVOLUCAO",)
-EXCLUIDOS = ("CANCELADA", "DUPLICADO", "BOLETO")
+def publicar(origem, destino):
+    """Troca os PDFs de `destino` pelos de `origem`. Se algum estiver aberto, nao altera nada."""
+    os.makedirs(destino, exist_ok=True)
+    novos = os.listdir(origem)
+    antigos = [a for a in os.listdir(destino) if a.lower().endswith(".pdf")]
+    travados = [a for a in antigos if _em_uso(os.path.join(destino, a))]
+    if travados:
+        raise SystemExit("[ERRO] Feche estes arquivos e rode de novo (nenhum PDF foi alterado):\n  "
+                         + "\n  ".join(travados))
+    for a in novos:
+        shutil.copyfile(os.path.join(origem, a), os.path.join(destino, a))
+    for a in set(antigos) - set(novos):
+        os.remove(os.path.join(destino, a))
 
-STATUS_LABEL = {"atrasado": "Atrasado", "semana": "Vence em 7 dias", "futuro": "A vencer"}
 
-
+# ---------------------------------------------------------------- CONCILIACAO (resumo, gabarito e dashboard)
 def _status(dias):
     if dias < 0:
         return "atrasado"
     if dias <= 7:
         return "semana"
     return "futuro"
+
+
+def notas_pendentes():
+    out = []
+    for r in registros:
+        if r["tipo"] in PAGAVEIS and r["vencimento"]:
+            venc = datetime.strptime(r["vencimento"], "%d/%m/%Y").date()
+            dias = (venc - DATA_REFERENCIA).days
+            out.append({**r, "venc_data": venc, "dias": dias, "status": _status(dias)})
+    return sorted(out, key=lambda x: x["venc_data"])
+
+
+def liquido_por_fornecedor():
+    """Agrupa por CNPJ: o mesmo fornecedor aparece com razao social abreviada em algumas notas."""
+    por_cnpj = {}
+    for r in registros:
+        if r["soma_no_total"]:
+            g = por_cnpj.setdefault(r["cnpj"], {"cnpj": r["cnpj"], "fornecedor": r["fornecedor"], "valor": 0})
+            g["valor"] = round(g["valor"] + r["valor_no_total"], 2)
+    return sorted(por_cnpj.values(), key=lambda g: -abs(g["valor"]))
+
+
+def calcular_resumo():
+    pend = notas_pendentes()
+
+    def grupo(st):
+        b = [p["valor"] for p in pend if p["status"] == st]
+        return {"quantidade": len(b), "valor": round(sum(b), 2)}
+
+    return {
+        "data_referencia": DATA_REFERENCIA.strftime("%d/%m/%Y"),
+        "semana_de": DATA_GRAVACAO.strftime("%d/%m/%Y"),
+        "documentos": len(registros),
+        "documentos_no_total": sum(r["soma_no_total"] for r in registros),
+        "total_liquido": round(sum(r["valor_no_total"] for r in registros), 2),
+        "soma_ingenua": round(sum(r["valor_documento"] for r in registros), 2),
+        "vencidas": grupo("atrasado"),
+        "vencem_em_7_dias": grupo("semana"),
+        "a_vencer": grupo("futuro"),
+        "por_fornecedor": liquido_por_fornecedor(),
+    }
+
+
+def gravar_gabarito(pasta=BASE):
+    for nome, dados in (("registros.json", registros), ("registros_resumo.json", calcular_resumo())):
+        with open(os.path.join(pasta, nome), "w", encoding="utf-8") as fp:
+            json.dump(dados, fp, ensure_ascii=False, indent=1)
+
+
+def resumo():
+    r = calcular_resumo()
+    print()
+    print("=" * 68)
+    print(f"  Pronto: {r['documentos']} notas fiscais criadas em")
+    print(f"  {OUT}")
+    print(f"  Datadas para a semana de {r['semana_de']}. Posicao em {r['data_referencia']}.")
+    print("=" * 68)
+    print()
+    for rotulo, g in (("Vencem nos proximos 7 dias ....", r["vencem_em_7_dias"]),
+                      ("Ja vencidas ...................", r["vencidas"])):
+        print(f"  {rotulo} {g['quantidade']} contas   R$ {brl(g['valor'])}")
+    print(f"  Total liquido a pagar ......... R$ {brl(r['total_liquido'])}")
+    print()
+
+
+# ---------------------------------------------------------------- DASHBOARD (contas a pagar)
+STATUS_LABEL = {"atrasado": "Atrasado", "semana": "Vence em 7 dias", "futuro": "A vencer"}
 
 
 def _esc(s):
@@ -697,29 +811,16 @@ def _nome_forn(nome):
     return " ".join(palavras)
 
 
-def gerar_dashboard():
-    T = DATA_GRAVACAO
-
-    pendentes = []
-    for r in registros:
-        if r["tipo"] in PAGAVEIS and r["vencimento"]:
-            venc = datetime.strptime(r["vencimento"], "%d/%m/%Y").date()
-            dias = (venc - T).days
-            pendentes.append({**r, "venc_data": venc, "dias": dias, "status": _status(dias)})
-    pendentes.sort(key=lambda x: x["venc_data"])
-
+def gerar_dashboard(caminho=os.path.join(BASE, "dashboard.html")):
+    pendentes = notas_pendentes()
     creditos = [r for r in registros if r["tipo"] in CREDITO]
     excluidos = [r for r in registros if r["tipo"] in EXCLUIDOS]
-
-    total_liquido = sum(p["valor"] for p in pendentes) + sum(c["valor"] for c in creditos)
+    total_liquido = calcular_resumo()["total_liquido"]
 
     buckets = {k: [p for p in pendentes if p["status"] == k] for k in ("atrasado", "semana", "futuro")}
     max_bucket_valor = max((sum(p["valor"] for p in b) for b in buckets.values()), default=1) or 1
 
-    por_forn = {}
-    for p in pendentes + creditos:
-        por_forn[p["fornecedor"]] = por_forn.get(p["fornecedor"], 0) + p["valor"]
-    ranking = sorted(por_forn.items(), key=lambda kv: -abs(kv[1]))
+    ranking = [(g["fornecedor"], g["valor"]) for g in liquido_por_fornecedor()]
     max_forn = max((abs(v) for _, v in ranking), default=1) or 1
 
     # --- fragmentos HTML ---------------------------------------------------
@@ -790,7 +891,7 @@ def gerar_dashboard():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contas a Pagar - Notas Fiscais Ficticias</title>
 <style>
-  .viz-root {{
+  :root {{
     color-scheme: light;
     --surface-1: #fcfcfb;
     --page: #f9f9f7;
@@ -806,7 +907,7 @@ def gerar_dashboard():
     --st-futuro: #0ca30c;
   }}
   @media (prefers-color-scheme: dark) {{
-    :root:not([data-theme="light"]) .viz-root {{
+    :root:not([data-theme="light"]) {{
       color-scheme: dark;
       --surface-1: #1a1a19;
       --page: #0d0d0d;
@@ -901,7 +1002,7 @@ def gerar_dashboard():
   <div class="wrap">
     <header>
       <h1>Contas a pagar</h1>
-      <p>Semana de referencia: {T.strftime("%d/%m/%Y")} &middot; {len(registros)} documentos processados &middot; gerado em {datetime.now().strftime("%d/%m/%Y %H:%M")}</p>
+      <p>Posicao em {DATA_REFERENCIA.strftime("%d/%m/%Y")} &middot; semana de {DATA_GRAVACAO.strftime("%d/%m/%Y")} &middot; {len(registros)} documentos processados &middot; gerado em {datetime.now().strftime("%d/%m/%Y %H:%M")}</p>
     </header>
 
     <main>
@@ -961,15 +1062,23 @@ def gerar_dashboard():
 </body>
 </html>'''
 
-    caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
     with open(caminho, "w", encoding="utf-8") as fp:
         fp.write(html_doc)
     return caminho
 
 
-if __name__ == "__main__":
-    gerar_tudo()
+def main():
+    # Gera em pasta temporaria: se algo falhar, os PDFs anteriores continuam intactos.
+    with tempfile.TemporaryDirectory() as tmp:
+        gerar_tudo(tmp)
+        publicar(tmp, OUT)
+    if "--gabarito" in sys.argv:
+        gravar_gabarito()
+        print("registros.json e registros_resumo.json gravados (gabarito).")
     resumo()
-    caminho_dash = gerar_dashboard()
-    print(f"  Dashboard gerado em {caminho_dash}")
+    print(f"  Dashboard gerado em {gerar_dashboard()}")
     print()
+
+
+if __name__ == "__main__":
+    main()

@@ -19,7 +19,12 @@ pip install reportlab
 python gerar_notas_fiscais.py
 ```
 
-Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de novo limpa e recria os PDFs do zero.
+Gera `notas-fiscais/` (33 PDFs) e `dashboard.html` na raiz do projeto. Rodar de novo recria os PDFs. Se algum estiver aberto em outro programa, o script avisa qual é e não altera nada.
+
+Com `--gabarito`, grava também a resposta esperada:
+
+- **`registros.json`**: um registro por documento, com itens, valor impresso (`valor_documento`), se entra na soma (`soma_no_total`, `valor_no_total`), o motivo e a nota a que se refere.
+- **`registros_resumo.json`**: total líquido, soma ingênua (o erro de quem soma tudo), vencidas, a vencer e líquido por CNPJ.
 
 ## O que sai
 
@@ -37,6 +42,7 @@ Quem for somar os valores "manualmente" (ou automatizar essa soma) precisa lidar
 | Duplicata | `NFe_12045.pdf` / `NFe_12045 (1).pdf` | Mesma NF em dois arquivos — conta uma vez só |
 | Boleto | `boleto_*.pdf` | Cobrança de uma NF já contabilizada — não soma de novo |
 | Nota com 2 páginas | `NFe_34122_itaoca.pdf` | Itens continuam na página seguinte |
+| Razão social variante | `nf 12134.pdf` | Mesmo CNPJ da Alpha com nome abreviado: é um fornecedor só |
 
 O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Auditoria automática", como conferência.
 
@@ -44,6 +50,15 @@ O `dashboard.html` já aplica essas regras e lista cada exceção na seção "Au
 
 - Python 3.9+
 - [`reportlab`](https://pypi.org/project/reportlab/) (única dependência)
+
+## Testes
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Os testes reabrem cada PDF e conferem o que está impresso contra o gabarito.
 
 ## Detalhes de arquitetura
 
